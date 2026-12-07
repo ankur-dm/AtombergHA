@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,11 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -24,7 +29,9 @@ from .api import (
 from .const import (
     CONF_ANALYTICS_INTERVAL,
     CONF_DEVICES,
+    CONF_LOCAL_DEVICES,
     CONF_LOCAL_UDP,
+    LOCAL_POLL_S,
     CONF_SCAN_INTERVAL,
     DEFAULT_ANALYTICS_INTERVAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MIN,
@@ -41,7 +48,13 @@ from .const import (
     TDS_THRESHOLD_MAX,
     TDS_THRESHOLD_MIN,
 )
-from .local import FILTER_LIFE, LocalDevices, purifier_filter_health
+from .local import (
+    FILTER_LIFE,
+    READ_COMMAND,
+    LocalDevices,
+    local_device_info,
+    purifier_filter_health,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,15 +107,24 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
     config_entry: AtombergConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, entry: AtombergConfigEntry, api: AtombergApi
+        self,
+        hass: HomeAssistant,
+        entry: AtombergConfigEntry,
+        api: AtombergApi | None,
     ) -> None:
-        minutes = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MIN)
+        # No api: local-only setup, everything over the home network.
+        self.cloud = api is not None
+        interval = (
+            timedelta(minutes=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MIN))
+            if self.cloud
+            else timedelta(seconds=LOCAL_POLL_S)
+        )
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(minutes=minutes),
+            update_interval=interval,
         )
         self.api = api
         self._analytics_every = timedelta(
@@ -116,7 +138,7 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         self.local: LocalDevices | None = None
         # Purifier id -> (when we last asked for its status, unanswered requests)
         self._local_asked: dict[str, tuple[float, int]] = {}
-        self._local_wanted = entry.options.get(CONF_LOCAL_UDP, True)
+        self._local_wanted = not self.cloud or entry.options.get(CONF_LOCAL_UDP, True)
         # Filter replacements: purifier id -> part -> {at, counters, previous}.
         # Kept outside the config entry, so it survives removing and re-adding it.
         self._filter_store: Store[dict[str, dict[str, Any]]] = Store(
@@ -138,6 +160,9 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
 
     async def _async_setup(self) -> None:
         self._replaced = await self._filter_store.async_load() or {}
+        if not self.cloud:
+            await self._async_setup_local()
+            return
         try:
             devices = await self.api.async_get_devices()
         except AtombergAuthError as err:
@@ -175,6 +200,24 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
                     err,
                 )
                 self.local = None
+
+    async def _async_setup_local(self) -> None:
+        """Local-only setup: devices were found on the LAN during setup."""
+        stored = self.config_entry.data.get(CONF_LOCAL_DEVICES) or []
+        self.all_devices = {d["device_id"]: local_device_info(d) for d in stored}
+        self.devices = dict(self.all_devices)
+        self.local = LocalDevices(
+            self._on_local_state,
+            set(self.of_type(DEVICE_TYPE_PURIFIER)),
+            self._on_local_beacon,
+        )
+        try:
+            await self.local.start()
+        except OSError as err:
+            self.local = None
+            raise ConfigEntryNotReady(
+                f"Could not listen for Atomberg devices on UDP 5625: {err}"
+            ) from err
 
     async def async_shutdown(self) -> None:
         if self.local:
@@ -260,6 +303,8 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
             return
         self._request_local_state(device_id)
         if newly_seen:
+            if not self.cloud:
+                self.data[device_id].state["is_online"] = True
             self.async_update_listeners()
 
     @callback
@@ -282,6 +327,10 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         )
         if tries and now - asked_at < wait:
             return
+        if not self.cloud:
+            if self.local.send(device_id, READ_COMMAND):
+                self._local_asked[device_id] = (now, tries + 1)
+            return
         threshold = device.state.get("tds_threshold")
         if (
             isinstance(threshold, (int, float))
@@ -292,6 +341,8 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
 
     def _persist_token(self) -> None:
         """Keep the access token across restarts so we don't spend quota on it."""
+        if not self.api:
+            return
         tok = self.api.token
         if not tok or self.config_entry.data.get(STORED_TOKEN) == tok.token:
             return
@@ -304,9 +355,39 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
             },
         )
 
+    async def _async_update_local(self) -> dict[str, DeviceData]:
+        """Local-only: state comes from broadcasts; ask purifiers for theirs."""
+        first = self.data is None
+        previous = self.data or {}
+        result: dict[str, DeviceData] = {}
+        for dev_id, info in self.devices.items():
+            prev = previous.get(dev_id)
+            state = prev.state if prev else {}
+            state["is_online"] = self.heard_locally(dev_id)
+            result[dev_id] = DeviceData(info=info, state=state)
+        if first:
+            # Replies must find their device while setup is still running.
+            self.data = result
+        for dev_id in self.of_type(DEVICE_TYPE_PURIFIER):
+            if self.local:
+                self.local.send(dev_id, READ_COMMAND)
+        if first and self.local:
+            # Give purifiers a moment to answer, so setup starts with readings.
+            for _ in range(20):
+                await asyncio.sleep(0.2)
+                if all(
+                    "local_seen_at" in d.state
+                    for d in result.values()
+                    if d.type == DEVICE_TYPE_PURIFIER
+                ):
+                    break
+        return result
+
     async def _async_update_data(self) -> dict[str, DeviceData]:
         if not self.devices:
             return {}
+        if not self.cloud:
+            return await self._async_update_local()
         previous = self.data or {}
         want_analytics = any(
             i.get("device_type") != DEVICE_TYPE_LOCK for i in self.devices.values()
@@ -371,13 +452,17 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         """
         info = self.devices.get(device_id, {})
         is_fan = info.get("device_type") == DEVICE_TYPE_FAN
-        local_only = bool(PURIFIER_LOCAL_ONLY & command.keys())
+        local_only = not self.cloud or bool(PURIFIER_LOCAL_ONLY & command.keys())
         if local_only:
             if not (self.local and self.local.send(device_id, command)):
                 raise HomeAssistantError(
-                    "This setting only works over the local network, and the purifier "
-                    "hasn't been heard on UDP 5625. Check that local UDP is enabled and "
-                    "that Home Assistant can receive LAN broadcasts."
+                    "The device hasn't been heard on the local network (UDP 5625). "
+                    "Check that it is powered on and that Home Assistant can receive "
+                    "LAN broadcasts."
+                    if not self.cloud
+                    else "This setting only works over the local network, and the "
+                    "purifier hasn't been heard on UDP 5625. Check that local UDP is "
+                    "enabled and that Home Assistant can receive LAN broadcasts."
                 )
             sent_locally = True
         else:
@@ -417,6 +502,8 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
     async def async_lock_pin(
         self, device_id: str, start: int | None = None, end: int | None = None
     ) -> dict[str, Any]:
+        if not self.api:
+            raise HomeAssistantError("Guest PINs need an Atomberg account")
         try:
             return await self.api.async_get_lock_pin(device_id, start, end)
         except AtombergQuotaError as err:

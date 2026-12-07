@@ -45,9 +45,15 @@ PURIFIER_FIELDS: dict[int, str] = {
     6: "input_tds",
     8: "tank_tds",
     28: "fallback_mode",
+    30: "idle_sleep",
     32: "tds_threshold",
     45: "bypass_water_check",
+    53: "sleep_mode",
+    54: "start_utc",
+    55: "stop_utc",
 }
+# Asks a purifier to broadcast its status; changes nothing.
+READ_COMMAND: dict[str, int] = {"read": 1}
 PURIFIER_MIN_FIELDS = 46
 
 
@@ -161,6 +167,52 @@ def decode_purifier_state(state_string: str) -> dict[str, Any]:
             (3 * vals[16] + 1.5 * vals[44]) / 1000, 2
         )
     return out
+
+
+def device_type_for_series(series: str | None) -> str:
+    """Beacon series -> device type. Purifiers announce "_W2"; fans "R1", "I1"..."""
+    return "water_purifier" if series and "W" in series.upper() else "fan"
+
+
+# Fan series with a dimmable, colour-changing light (see decode_state_string).
+LIGHT_SERIES = ("I1", "I5", "O1")
+
+
+def local_device_info(device: dict[str, Any]) -> dict[str, Any]:
+    """Device info in the cloud API's shape, for a device found on the LAN."""
+    series = (device.get("series") or "").lstrip("_") or None
+    kind = device.get("device_type") or device_type_for_series(series)
+    commands = []
+    if kind == "fan":
+        commands = ["power", "speed", "sleep", "timer", "led"]
+        if series in LIGHT_SERIES:
+            commands += ["brightness", "light_mode"]
+    label = "Water purifier" if kind == "water_purifier" else "Fan"
+    return {
+        "device_id": device["device_id"],
+        "device_type": kind,
+        "series": series,
+        "name": device.get("name") or f"Atomberg {label} {device['device_id'][-4:]}",
+        "supported_commands": [{"command": c} for c in commands],
+    }
+
+
+async def discover(seconds: float, port: int = UDP_LISTEN_PORT) -> dict[str, dict[str, str]]:
+    """Listen for beacons: device_id -> {"ip", "series"}."""
+    found: dict[str, dict[str, str]] = {}
+
+    def on_state(device_id: str, state: dict[str, Any]) -> None:
+        pass
+
+    listener = LocalDevices(on_state)
+    await listener.start(port)
+    try:
+        await asyncio.sleep(seconds)
+    finally:
+        listener.stop()
+    for mac, (ip, _seen) in listener.ips.items():
+        found[mac] = {"ip": ip, "series": listener.series.get(mac, "")}
+    return found
 
 
 def parse_packet(data: bytes) -> tuple[str, dict[str, Any]] | None:

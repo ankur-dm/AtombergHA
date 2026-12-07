@@ -17,6 +17,15 @@ CONF_ANALYTICS_INTERVAL: Final = "analytics_interval"
 CONF_LOCAL_UDP: Final = "local_udp"
 # Device ids to load; missing means all devices on the account.
 CONF_DEVICES: Final = "devices"
+# "local": no Atomberg account, everything over the home network.
+CONF_CONNECTION: Final = "connection"
+CONNECTION_LOCAL: Final = "local"
+# Local setup: [{device_id, device_type, series, ip}], found by listening for beacons.
+CONF_LOCAL_DEVICES: Final = "local_devices"
+# Local setup: how often to ask purifiers for their status.
+LOCAL_POLL_S: Final = 30
+# How long setup listens for device beacons (they come about once a second).
+DISCOVERY_S: Final = 6
 
 # The free plan allows 100 calls/day (failed calls count too).
 # 1 token + 72 state reads + 4 analytics reads leaves ~20 for commands.

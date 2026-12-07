@@ -2,6 +2,21 @@
   "config": {
     "step": {
       "user": {
+        "title": "Connect Atomberg devices",
+        "description": "Local network needs no Atomberg account: Home Assistant finds fans and water purifiers by their Wi-Fi broadcasts and controls them directly. Use an Atomberg account for smart locks, the app's cloud analytics, or devices Home Assistant can't hear.",
+        "menu_options": {
+          "local": "Local network (no account)",
+          "cloud": "Atomberg account (developer API key)"
+        }
+      },
+      "local": {
+        "title": "Devices on your network",
+        "description": "These fans and water purifiers were heard on your local network. Pick the ones to add. Devices must already be on Wi-Fi (set them up in the Atomberg app first).",
+        "data": {
+          "devices": "Devices"
+        }
+      },
+      "cloud": {
         "title": "Atomberg developer credentials",
         "description": "Enable Developer Mode in the Atomberg Home app to get an API key and a refresh token. Fans, water purifiers and smart locks on the account are added. The free plan allows 100 API calls a day.",
         "data": {
@@ -38,7 +53,9 @@
       "quota": "Daily API quota used up. It resets at 00:00 UTC.",
       "no_devices": "No supported Wi-Fi device (fan, water purifier or smart lock) was found on this account.",
       "no_devices_selected": "Pick at least one device.",
-      "no_networks_selected": "Pick at least one Wi-Fi network."
+      "no_networks_selected": "Pick at least one Wi-Fi network.",
+      "no_local_devices": "No Atomberg device was heard on the local network. Check that it is powered on, on the same network as Home Assistant, and that Home Assistant uses host networking. Submit to search again.",
+      "cannot_listen": "Could not listen on UDP port 5625. Another program may be using it."
     },
     "abort": {
       "already_configured": "These credentials are already set up.",
@@ -47,19 +64,31 @@
   },
   "options": {
     "step": {
-      "init": {
+      "cloud": {
         "title": "Polling",
         "description": "Each poll uses one API call for all devices. Keep total use under 100 calls a day, including commands. Fans and purifiers on your network are also updated over local UDP, which uses no quota.",
         "data": {
           "scan_interval": "State poll interval (minutes)",
           "analytics_interval": "Usage stats poll interval (hours)",
           "local_udp": "Use the local network (UDP 5625) for fans and purifiers",
-          "devices": "Devices to load"
+          "devices": "Devices to load",
+          "go_local": "Switch to local only (forget the Atomberg account)"
+        },
+        "data_description": {
+          "go_local": "Keeps these fans and purifiers and their entities, controlled over your network. Smart locks and cloud analytics are dropped."
+        }
+      },
+      "local": {
+        "title": "Local devices",
+        "description": "Pick the devices to keep. New devices heard on your network since setup are listed too.",
+        "data": {
+          "devices": "Devices"
         }
       }
     },
     "error": {
-      "no_devices_selected": "Pick at least one device."
+      "no_devices_selected": "Pick at least one device.",
+      "local_exists": "A local-only Atomberg setup already exists. Add these devices there instead."
     }
   },
   "entity": {
