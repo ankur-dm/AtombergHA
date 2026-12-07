@@ -481,6 +481,12 @@ class AtombergPurifierCard extends AtombergBaseCard {
     this._render();
   }
 
+  /** A reading rounded to a whole number, or a dash. */
+  whole(key) {
+    const v = this.num(key);
+    return v === undefined ? "–" : String(Math.round(v));
+  }
+
   /** Tank fill 0..1: tank level / capacity (Intellon: 8 L), or full when the purifier says so. */
   level() {
     if (this.val("tank_full") === "on") return 1;
@@ -537,10 +543,14 @@ class AtombergPurifierCard extends AtombergBaseCard {
   }
 
   overview(device) {
-    const out = this.val("tank_tds") ?? "–";
+    const out = this.whole("tank_tds");
     const model = device?.model_id || device?.model || "";
     const last = this.st("last_report");
-    const lastTxt = last && !UNAVAILABLE.includes(last.state) ? this.fmt("last_report") : "–";
+    const lastDate = last && !UNAVAILABLE.includes(last.state) ? new Date(last.state) : null;
+    const lastTxt =
+      lastDate && !isNaN(lastDate)
+        ? lastDate.toLocaleTimeString(this._hass.locale?.language || undefined, { hour: "numeric", minute: "2-digit" })
+        : "–";
     const faults = this.faultLine();
     return `
       <div class="hero">
@@ -548,7 +558,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
         ${purifierSvg(
           out,
           this._filling,
-          this.val("input_tds") ?? "–",
+          this.whole("input_tds"),
           this._open,
           FILTERS.filter(([k]) => this.st(k)).map(([k, , short]) => [k, short, this.num(k)])
         )}
@@ -556,7 +566,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
       </div>
       <div class="tiles">
         <div class="tile" data-more="input_tds"><div class="lbl">Incoming water</div>
-          <div class="val">${esc(this.val("input_tds") ?? "–")}<small>ppm</small></div><div class="sub">Input TDS</div></div>
+          <div class="val">${esc(this.whole("input_tds"))}<small>ppm</small></div><div class="sub">Input TDS</div></div>
         <div class="tile" data-more="tank_tds"><div class="lbl">Purified water</div>
           <div class="val teal">${esc(out)}<small>ppm</small></div><div class="sub">Output TDS</div></div>
       </div>
