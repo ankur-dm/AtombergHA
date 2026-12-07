@@ -7,7 +7,12 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -114,6 +119,36 @@ def _device_selector(devices: list[dict[str, Any]]) -> SelectSelector:
             mode=SelectSelectorMode.LIST,
         )
     )
+
+
+def _registered_devices(hass, entry_id: str) -> list[dict[str, Any]]:
+    """Fans and purifiers this entry created, from Home Assistant's registries."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    unique_ids = {
+        e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry_id)
+    }
+    devices = []
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry_id):
+        device_id = next((i[1] for i in device.identifiers if i[0] == DOMAIN), None)
+        if not device_id:
+            continue
+        if f"{device_id}_input_tds" in unique_ids:
+            kind = "water_purifier"
+        elif f"{device_id}_fan" in unique_ids:
+            kind = "fan"
+        else:
+            continue  # locks have no local protocol
+        devices.append(
+            {
+                "device_id": device_id,
+                "device_type": kind,
+                "series": device.model_id,
+                "name": device.name,
+            }
+        )
+    return devices
 
 
 async def _discover_local(hass) -> dict[str, dict[str, str]]:
@@ -494,6 +529,12 @@ class AtombergOptionsFlow(OptionsFlow):
         ):
             errors["base"] = "local_exists"
             return None
+        if not all_devices:
+            # Not loaded (e.g. the API quota ran out): use the devices it had.
+            all_devices = _registered_devices(self.hass, entry.entry_id)
+        if not all_devices:
+            errors["base"] = "no_known_devices"
+            return None
         chosen = set(user_input.get(CONF_DEVICES) or [d["device_id"] for d in all_devices])
         devices = [
             {
@@ -515,6 +556,9 @@ class AtombergOptionsFlow(OptionsFlow):
             unique_id=LOCAL_UNIQUE_ID,
             data={CONF_CONNECTION: CONNECTION_LOCAL, CONF_LOCAL_DEVICES: devices},
         )
+        if entry.state is not ConfigEntryState.LOADED:
+            # No update listener while it's not loaded: start it up now.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_create_entry(
             data={CONF_DEVICES: [d["device_id"] for d in devices]}
         )
