@@ -627,7 +627,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
       ${
         thr
           ? `<div class="sec">TDS threshold</div>
-        <div class="rangehead"><span>RO below, UF above</span><span class="gold" id="thrv">${thrVal ?? "–"} ppm</span></div>
+        <div class="rangehead"><span>UF below, RO above</span><span class="gold" id="thrv">${thrVal ?? "–"} ppm</span></div>
         <input type="range" data-number="tds_threshold" min="${thr.attributes.min ?? 100}" max="${thr.attributes.max ?? 300}" step="${
               thr.attributes.step ?? 1
             }" value="${thrVal ?? 200}" ${this.has("tds_threshold") ? "" : "disabled"} aria-label="TDS threshold">`
