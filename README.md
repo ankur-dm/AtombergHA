@@ -109,7 +109,7 @@ The integration comes with three cards, which load automatically: there's nothin
 
 | Card | Shows |
 |---|---|
-| `custom:atomberg-purifier-card` | Input and output TDS, a tank that fills and ripples with the water level, the mode, faults. **Controls** tab: modes, TDS threshold, skip flow check, sleep. **Insights** tab: filter health, usage, health checks. |
+| `custom:atomberg-purifier-card` | Input and output TDS, the inlet tap and pre-filter with its health, a tank that fills and ripples with the water level, the mode, faults. Tap the purifier to open it and see every filter's health; tap a filter for its history. **Controls** tab: modes, TDS threshold, skip flow check, sleep. **Insights** tab: filter health, usage, health checks. |
 | `custom:atomberg-fan-card` | A fan that spins at its speed, power, speeds 1-6 and sleep, timer, reverse, buzzer. **Light** tab: on/off, brightness, colour. **Insights** tab: energy and runtime. |
 | `custom:atomberg-lock-card` | Battery ring, unlock count, auto-lock, passage and child lock. *Create PIN* needs two taps. |
 
