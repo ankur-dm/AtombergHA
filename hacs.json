@@ -1,6 +1,6 @@
 {
   "name": "Atomberg Home (Unofficial)",
-  "homeassistant": "2025.1.0",
+  "homeassistant": "2025.3.0",
   "render_readme": true,
   "zip_release": true,
   "filename": "atomberg_home.zip"

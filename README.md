@@ -49,7 +49,7 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 
 ## Requirements
 
-- Home Assistant **2025.1** or newer.
+- Home Assistant **2025.3** or newer.
 - An Atomberg account with your devices added in the **Atomberg Home** app.
 - An **API key** and **refresh token** from the app's *Developer Mode* (see below).
 - For local features: Home Assistant on the same network as your devices, able to receive UDP broadcasts. In Docker, use `network_mode: host`.
@@ -92,7 +92,7 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 
 ## Entities
 
-Entity names follow the device name in the Atomberg app, for example `sensor.kitchen_purifier_tank_tds`.
+Entity names follow the device name in the Atomberg app, for example `sensor.kitchen_purifier_tank_tds`. Newer Home Assistant versions may also put the room name in front.
 
 ### Water purifier (Intellon W2)
 
