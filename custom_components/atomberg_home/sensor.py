@@ -65,6 +65,8 @@ class AtombergSensorDescription(SensorEntityDescription):
     requires: str | None = None
     # Only create the entity when local UDP is enabled.
     local: bool = False
+    # Only create the entity with an Atomberg account (not in a local-only setup).
+    cloud: bool = False
 
 
 # Part in state["local_filter_health"] -> icon
@@ -114,12 +116,14 @@ PURIFIER_SENSORS: tuple[AtombergSensorDescription, ...] = (
     ),
     AtombergSensorDescription(
         key="choking_faults",
+        cloud=True,
         icon="mdi:filter-remove",
         value_fn=lambda p: _fault_state(p.state.get("choking_faults")),
         attrs_fn=lambda p: _fault_attrs(p.state.get("choking_faults")),
     ),
     AtombergSensorDescription(
         key="system_faults",
+        cloud=True,
         icon="mdi:alert-circle-outline",
         value_fn=lambda p: _fault_state(p.state.get("system_faults")),
         attrs_fn=lambda p: _fault_attrs(p.state.get("system_faults")),
@@ -199,6 +203,7 @@ def _ts_key(key: str):
 FAN_SENSORS: tuple[AtombergSensorDescription, ...] = (
     AtombergSensorDescription(
         key="fan_energy",
+        cloud=True,
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -206,6 +211,7 @@ FAN_SENSORS: tuple[AtombergSensorDescription, ...] = (
     ),
     AtombergSensorDescription(
         key="fan_runtime",
+        cloud=True,
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.HOURS,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -285,6 +291,8 @@ async def async_setup_entry(
             if desc.requires and desc.requires not in state:
                 continue
             if desc.local and not coordinator.local_enabled:
+                continue
+            if desc.cloud and not coordinator.cloud:
                 continue
             entities.append(AtombergSensor(coordinator, dev_id, desc))
     async_add_entities(entities)

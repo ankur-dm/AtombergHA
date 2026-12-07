@@ -42,6 +42,8 @@ def _system_problem(p: PurifierData) -> bool | None:
 class AtombergBinaryDescription(BinarySensorEntityDescription):
     value_fn: Callable[[PurifierData], bool | None]
     requires: str | None = None
+    # Needs an Atomberg account: the local status has no fault flags.
+    cloud: bool = False
 
 
 COMMON: tuple[AtombergBinaryDescription, ...] = (
@@ -86,21 +88,25 @@ LOCK: tuple[AtombergBinaryDescription, ...] = (
 PURIFIER: tuple[AtombergBinaryDescription, ...] = (
     AtombergBinaryDescription(
         key="filter_choke",
+        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda p: _flag(p, "choking_faults", "filter_choke"),
     ),
     AtombergBinaryDescription(
         key="valve_fault",
+        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda p: _flag(p, "choking_faults", "sv_fault"),
     ),
     AtombergBinaryDescription(
         key="system_problem",
+        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=_system_problem,
     ),
     AtombergBinaryDescription(
         key="no_water",
+        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda p: (
             "NO_WATER" in _codes(p, "system_faults")
@@ -110,6 +116,7 @@ PURIFIER: tuple[AtombergBinaryDescription, ...] = (
     ),
     AtombergBinaryDescription(
         key="tank_full",
+        cloud=True,
         value_fn=lambda p: (
             "TANK_FULL" in _codes(p, "system_faults")
             if isinstance(p.state.get("system_faults"), dict)
@@ -132,6 +139,8 @@ async def async_setup_entry(
         state = data.state if data else {}
         for desc in (*by_type.get(info.get("device_type"), ()), *COMMON):
             if desc.requires and desc.requires not in state:
+                continue
+            if desc.cloud and not coordinator.cloud:
                 continue
             entities.append(AtombergBinarySensor(coordinator, dev_id, desc))
     async_add_entities(entities)

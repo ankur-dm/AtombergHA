@@ -36,6 +36,17 @@ def _eid(hass: HomeAssistant, platform: str, device_id: str, key: str) -> str:
     return entity_id
 
 
+async def _cloud_flow(hass: HomeAssistant):
+    """Start setup and choose the Atomberg account route."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "cloud"}
+    )
+
+
 async def _setup(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN, data=DATA, unique_id="x", options={"local_udp": False}
@@ -47,9 +58,7 @@ async def _setup(hass: HomeAssistant) -> MockConfigEntry:
 
 
 async def test_config_flow(hass: HomeAssistant, api_mock) -> None:
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _cloud_flow(hass)
     assert result["type"] is FlowResultType.FORM
     # The new entry is set up straight away; don't open the real UDP port.
     with patch("custom_components.atomberg_home.local.LocalDevices.start"):
@@ -92,9 +101,7 @@ async def test_config_flow_groups_by_wifi(hass: HomeAssistant, api_mock) -> None
     def options(result, key):
         return result["data_schema"].schema[key].config["options"]
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _cloud_flow(hass)
     with patch("custom_components.atomberg_home.local.LocalDevices.start"):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], DATA)
         assert result["step_id"] == "networks"
@@ -136,7 +143,7 @@ async def test_options_deselect_removes_device(hass: HomeAssistant, api_mock) ->
     fan_entry = er.async_get(hass).async_get(_eid(hass, "fan", FAN, "fan"))
     assert registry.async_get(fan_entry.device_id)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["step_id"] == "init"
+    assert result["step_id"] == "cloud"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -158,9 +165,7 @@ async def test_config_flow_bad_auth(hass: HomeAssistant, aioclient_mock) -> None
         status=401,
         json={"status": "Error", "message": "bad"},
     )
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _cloud_flow(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], DATA)
     assert result["errors"] == {"base": "invalid_auth"}
 
@@ -391,9 +396,9 @@ async def test_fan_command_goes_local_when_seen(hass: HomeAssistant, api_mock) -
 
 def _purifier_state_string(bypass: int = 0) -> str:
     vals = ["0"] * 61
-    vals[5] = "1"  # mode ADAPTIVE
+    vals[17] = "1"  # mode ADAPTIVE
     vals[6] = "212"  # input TDS
-    vals[8] = "48"  # tank TDS
+    vals[41] = "48"  # output TDS shown by the app
     vals[16] = "600000"
     vals[19] = "1555100"  # lifetime mL
     vals[26] = "143640"  # UV seconds -> 39.9 h
@@ -503,8 +508,8 @@ async def test_purifier_local_state_is_requested(hass: HomeAssistant, api_mock) 
     coordinator = entry.runtime_data
     assert sent == []  # not heard yet
 
-    # First beacon: resend the threshold the cloud reports (180), nothing else.
-    request = (b'{"tds_threshold": 180}', ("192.0.2.149", 5600))
+    # First beacon: ask for the status.
+    request = (b'{"read": 1}', ("192.0.2.149", 5600))
     beacon = f"{DEV}_W2".encode()
     coordinator.local.handle(beacon, "192.0.2.149")
     assert sent == [request]
@@ -538,6 +543,11 @@ async def test_purifier_local_state_is_requested(hass: HomeAssistant, api_mock) 
     coordinator.local.handle(beacon, "192.0.2.149")
     assert sent == [request] * 3
 
+    # Reads unanswered twice: also re-send the threshold it already has.
+    coordinator._local_asked[DEV] = (0.0, 2)
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent[-2:] == [request, (b'{"tds_threshold": 180}', ("192.0.2.149", 5600))]
+
 
 async def test_purifier_heard_before_first_poll(hass: HomeAssistant, api_mock) -> None:
     """A purifier heard while setup is still loading must be asked afterwards."""
@@ -564,7 +574,7 @@ async def test_purifier_heard_before_first_poll(hass: HomeAssistant, api_mock) -
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     entry.runtime_data.local.handle(f"{DEV}_W2".encode(), "192.0.2.149")
-    assert sent == [b'{"tds_threshold": 180}']
+    assert sent == [b'{"read": 1}']
 
 
 # Counters read from a real W2; the app showed the percentages below that day.
@@ -801,3 +811,174 @@ async def test_dashboard_cards_skipped_without_frontend(hass: HomeAssistant) -> 
 
     hass.http = None
     await _async_register_cards(hass)  # no error
+
+
+# --- Local-only setup (no Atomberg account) ---------------------------------
+
+_FOUND = {
+    DEV: {"ip": "192.0.2.149", "series": "_W2"},
+    FAN: {"ip": "192.0.2.50", "series": "R1"},
+}
+
+
+def _fake_lan(sent: list):
+    """A LocalDevices.start that hears both devices; the purifier answers reads."""
+
+    async def fake_start(self, port=5625):
+        owner = self
+
+        class FakeTransport:
+            def sendto(self, data, addr):
+                sent.append((data, addr))
+                if data == b'{"read": 1}':
+                    msg = '{"device_id":"%s","message_id":"%s","state_string":"%s"}' % (
+                        DEV,
+                        f"m{len(sent)}",
+                        _purifier_state_string(0),
+                    )
+                    owner.handle(msg.encode().hex().encode(), addr[0])
+
+            def close(self):
+                pass
+
+        self._transport = FakeTransport()
+        self.handle(f"{DEV}_W2".encode(), "192.0.2.149")
+        self.handle(f"{FAN}R1".encode(), "192.0.2.50")
+
+    return fake_start
+
+
+async def test_local_config_flow(hass: HomeAssistant, aioclient_mock) -> None:
+    from custom_components.atomberg_home.local import LocalDevices
+
+    sent: list = []
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with (
+        patch("custom_components.atomberg_home.config_flow.discover", return_value={}),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "local"}
+        )
+    assert result["errors"] == {"base": "no_local_devices"}
+    with (
+        patch(
+            "custom_components.atomberg_home.config_flow.discover", return_value=_FOUND
+        ),
+        patch.object(LocalDevices, "start", _fake_lan(sent)),
+    ):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        assert result["step_id"] == "local"
+        labels = [
+            o["label"]
+            for o in result["data_schema"].schema["devices"].config["options"]
+        ]
+        assert labels == [
+            f"Fan R1 ({FAN}, 192.0.2.50)",
+            f"Water purifier W2 ({DEV}, 192.0.2.149)",
+        ]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"devices": [DEV, FAN]}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {
+        "connection": "local",
+        "local_devices": [
+            {"device_id": DEV, "device_type": "water_purifier", "series": "W2"},
+            {"device_id": FAN, "device_type": "fan", "series": "R1"},
+        ],
+    }
+    # Readings arrive over the LAN; the Atomberg API is never called.
+    assert not aioclient_mock.mock_calls
+    assert hass.states.get(_eid(hass, "sensor", DEV, "input_tds")).state == "212"
+    assert hass.states.get(_eid(hass, "sensor", DEV, "health_pre_filter")) is not None
+    assert hass.states.get(_eid(hass, "binary_sensor", DEV, "online")).state == "on"
+    assert hass.states.get(_eid(hass, "fan", FAN, "fan")) is not None
+    # Cloud-only entities are left out.
+    reg = er.async_get(hass)
+    assert not reg.async_get_entity_id("sensor", DOMAIN, f"{DEV}_system_faults")
+    assert not reg.async_get_entity_id("binary_sensor", DOMAIN, f"{DEV}_tank_full")
+    assert not reg.async_get_entity_id("sensor", DOMAIN, f"{FAN}_fan_energy")
+
+    # Commands go straight to the device.
+    sent.clear()
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": _eid(hass, "select", DEV, "mode"), "option": "ro_only"},
+        blocking=True,
+    )
+    assert sent[0] == (b'{"mode": 0}', ("192.0.2.149", 5600))
+
+    # A second local setup is refused.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "local"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+
+
+async def test_local_device_unheard_raises(hass: HomeAssistant) -> None:
+    from custom_components.atomberg_home.local import LocalDevices
+
+    async def silent_start(self, port=5625):
+        class T:
+            def sendto(self, data, addr):
+                pass
+
+            def close(self):
+                pass
+
+        self._transport = T()
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="local",
+        data={
+            "connection": "local",
+            "local_devices": [{"device_id": FAN, "device_type": "fan", "series": "R1"}],
+        },
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start", silent_start):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert hass.states.get(_eid(hass, "binary_sensor", FAN, "online")).state == "off"
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "fan", "turn_on", {"entity_id": _eid(hass, "fan", FAN, "fan")}, blocking=True
+        )
+
+
+async def test_switch_cloud_setup_to_local(hass: HomeAssistant, api_mock) -> None:
+    from custom_components.atomberg_home.local import LocalDevices
+
+    entry = await _setup(hass)
+    tds_entity = _eid(hass, "sensor", DEV, "tank_tds")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    sent: list = []
+    api_mock.clear_requests()
+    with patch.object(LocalDevices, "start", _fake_lan(sent)):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                "devices": [DEV, FAN, LOCK],
+                "scan_interval": 20,
+                "analytics_interval": 6,
+                "local_udp": False,
+                "go_local": True,
+            },
+        )
+        await hass.async_block_till_done()
+    assert entry.data["connection"] == "local"
+    assert "api_key" not in entry.data
+    assert entry.unique_id == "local"
+    assert sorted(d["device_id"] for d in entry.data["local_devices"]) == sorted([DEV, FAN])
+    # Same entities as before (names and history kept), now fed locally.
+    assert _eid(hass, "sensor", DEV, "tank_tds") == tds_entity
+    assert hass.states.get(tds_entity).state == "48"
+    assert not _calls(api_mock, "get_device_state")

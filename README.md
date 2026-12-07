@@ -14,7 +14,7 @@ A Home Assistant custom integration for **Atomberg** smart home devices:
 
 <img src="images/device-page.png" alt="Intellon W2 purifier device page in Home Assistant: purification and fallback mode controls, filter health, TDS and fault sensors" width="640">
 
-It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com) and, where available, your **local network**, which is faster and costs no API quota.
+Fans and purifiers can run **entirely on your local network, with no Atomberg account or API key**. Add an account (Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com)) only if you want smart locks or the cloud's fault and usage data.
 
 > **Unofficial.** This project is not made, endorsed or supported by Atomberg. "Atomberg" is a trademark of its owner. Use at your own risk.
 
@@ -45,9 +45,10 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 | Live state | ✅ cloud + local | ✅ cloud + local | ✅ cloud |
 | Control | ✅ | ✅ (local first) | Guest PIN |
 | Usage stats | ✅ water saved, UV runtime, lifetime litres | ✅ energy, runtime | – |
-| Works without cloud | Partly (local readings, skip flow check) | Control and state | – |
+| Works without cloud | ✅ local-only setup | ✅ local-only setup | – |
 
-- One config entry covers the Atomberg devices on your account, and you choose which ones to load.
+- Local-only setup: no account, no API key, no quota. Devices are found by their Wi-Fi broadcasts.
+- Or one account-based entry covers the Atomberg devices on your account, and you choose which ones to load.
 - Ships its own icon (Home Assistant 2026.3 or newer shows it). It's an unofficial design, not Atomberg's logo.
 - UI setup with re-authentication and an options flow.
 - The access token is cached across restarts, so restarts don't use quota.
@@ -56,9 +57,9 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 ## Requirements
 
 - Home Assistant **2025.3** or newer.
-- An Atomberg account with your devices added in the **Atomberg Home** app.
-- An **API key** and **refresh token** from the app's *Developer Mode* (see below).
-- For local features: Home Assistant on the same network as your devices, able to receive UDP broadcasts. In Docker, use `network_mode: host`.
+- Your devices on Wi-Fi, set up once with the **Atomberg Home** app.
+- For local-only setup and local features: Home Assistant on the same network as your devices, able to receive UDP broadcasts. In Docker, use `network_mode: host`.
+- For locks and cloud data only: an **API key** and **refresh token** from the app's *Developer Mode* (see below).
 
 ## Installation
 
@@ -80,17 +81,37 @@ Or by hand:
 
 ## Configuration
 
-### 1. Get your API key and refresh token
+**Settings → Devices & services → Add integration → Atomberg Home** offers two ways to connect:
+
+| | Local network (no account) | Atomberg account |
+|---|---|---|
+| Needs | Home Assistant on the same network as the devices (host networking in Docker) | API key + refresh token from the app's Developer Mode |
+| Devices | Fans and water purifiers | Fans, water purifiers and smart locks |
+| Updates | Purifier every 30 s, fans as they change | Every 20 min (100 calls a day), plus local updates |
+| Works offline | Yes | Needs Atomberg's cloud |
+| Not available | Smart locks, fault alerts, fan energy and runtime | Nothing |
+
+### Local network (no account)
+
+Choose **Local network (no account)**. Home Assistant listens for a few seconds for the devices' own Wi-Fi broadcasts and lists what it hears. Pick the ones to add. Devices must already be on your Wi-Fi: set them up in the Atomberg app first. Rename them in Home Assistant as you like, since the local network doesn't carry the names from the app.
+
+Already set up with an account? Open **Configure** and tick **Switch to local only**. Your fans and purifiers keep their entities, names and history.
+
+To add a device bought later, open **Configure**: anything heard on your network since setup is listed.
+
+### Atomberg account
+
+#### 1. Get your API key and refresh token
 
 1. Open the **Atomberg Home** app and go to your profile or settings.
 2. Turn on **Developer Mode**.
 3. Copy the **API key** and the **refresh token**. Treat both like passwords.
 
-### 2. Add the integration
+#### 2. Add the integration
 
-**Settings → Devices & services → Add integration → Atomberg Home**, then paste both values. The integration checks them with one API call. If the account has more than one device, you then **choose which devices to load**. If your devices are on more than one Wi-Fi network, you first **choose the networks**, so you can leave out a second home in one go. Atomberg's API doesn't list homes, so a home with two Wi-Fi names shows up as two networks. You can change the selection later under **Configure**, and devices you deselect are removed from Home Assistant.
+Choose **Atomberg account**, then paste both values. The integration checks them with one API call. If the account has more than one device, you then **choose which devices to load**. If your devices are on more than one Wi-Fi network, you first **choose the networks**, so you can leave out a second home in one go. Atomberg's API doesn't list homes, so a home with two Wi-Fi names shows up as two networks. You can change the selection later under **Configure**, and devices you deselect are removed from Home Assistant.
 
-### Options
+#### Options
 
 **Settings → Devices & services → Atomberg Home → Configure**
 
@@ -100,6 +121,7 @@ Or by hand:
 | State poll interval | 20 min | Minimum 15 min. One call covers all devices. |
 | Usage stats interval | 6 h | Water saved, UV runtime, fan energy and runtime. |
 | Use the local network | On | Listens on UDP 5625 for fans and purifiers. Needed for *Skip flow check* and *Lifetime water consumption*. |
+| Switch to local only | Off | Forgets the account and keeps your fans and purifiers on the local network. |
 
 ## Dashboard cards
 
