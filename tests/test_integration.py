@@ -51,9 +51,46 @@ async def test_config_flow(hass: HomeAssistant, api_mock) -> None:
     # The new entry is set up straight away; don't open the real UDP port.
     with patch("custom_components.atomberg_home.local.LocalDevices.start"):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], DATA)
+        # Several devices on the account: pick which ones to load.
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "devices"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"devices": []}
+        )
+        assert result["errors"] == {"base": "no_devices_selected"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"devices": [DEV]}
+        )
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["access_token"] == "acc"
+    assert result["options"] == {"devices": [DEV]}
+    # Only the purifier is loaded; the fan and lock are left out.
+    assert hass.states.get("sensor.kitchen_purifier_tank_tds") is not None
+    assert hass.states.get("fan.bedroom_fan") is None
+
+
+async def test_options_deselect_removes_device(hass: HomeAssistant, api_mock) -> None:
+    from homeassistant.helpers import device_registry as dr
+
+    entry = await _setup(hass)
+    registry = dr.async_get(hass)
+    assert registry.async_get_device(identifiers={(DOMAIN, FAN)})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "init"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "devices": [DEV, LOCK],
+            "scan_interval": 20,
+            "analytics_interval": 6,
+            "local_udp": False,
+        },
+    )
+    await hass.async_block_till_done()
+    assert entry.options["devices"] == [DEV, LOCK]
+    assert registry.async_get_device(identifiers={(DOMAIN, FAN)}) is None
+    assert hass.states.get("fan.bedroom_fan") is None
 
 
 async def test_config_flow_bad_auth(hass: HomeAssistant, aioclient_mock) -> None:

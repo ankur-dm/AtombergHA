@@ -15,6 +15,8 @@ CONF_REFRESH_TOKEN: Final = "refresh_token"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_ANALYTICS_INTERVAL: Final = "analytics_interval"
 CONF_LOCAL_UDP: Final = "local_udp"
+# Device ids to load; missing means all devices on the account.
+CONF_DEVICES: Final = "devices"
 
 # The free plan allows 100 calls/day (failed calls count too).
 # 1 token + 72 state reads + 4 analytics reads leaves ~20 for commands.

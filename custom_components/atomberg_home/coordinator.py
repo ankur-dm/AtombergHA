@@ -22,6 +22,7 @@ from .api import (
 )
 from .const import (
     CONF_ANALYTICS_INTERVAL,
+    CONF_DEVICES,
     CONF_LOCAL_UDP,
     CONF_SCAN_INTERVAL,
     DEFAULT_ANALYTICS_INTERVAL_HOURS,
@@ -102,6 +103,7 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         )
         self._analytics_at: datetime | None = None
         self.devices: dict[str, dict[str, Any]] = {}
+        self.all_devices: dict[str, dict[str, Any]] = {}
         self.local: LocalDevices | None = None
         self._local_wanted = entry.options.get(CONF_LOCAL_UDP, True)
 
@@ -126,10 +128,16 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
             raise UpdateFailed(f"Could not list devices: {err}") from err
         finally:
             self._persist_token()
-        self.devices = {
+        self.all_devices = {
             d["device_id"]: d
             for d in devices
             if d.get("device_type") in SUPPORTED_TYPES and d.get("device_id")
+        }
+        selected = self.config_entry.options.get(CONF_DEVICES)
+        self.devices = {
+            k: v
+            for k, v in self.all_devices.items()
+            if selected is None or k in selected
         }
         _LOGGER.debug(
             "Found devices: %s",

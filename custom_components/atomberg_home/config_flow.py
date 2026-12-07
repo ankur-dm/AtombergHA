@@ -10,11 +10,18 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .api import AtombergApi, AtombergAuthError, AtombergError, AtombergQuotaError
 from .const import (
     CONF_ANALYTICS_INTERVAL,
     CONF_API_KEY,
+    CONF_DEVICES,
     CONF_LOCAL_UDP,
     CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
@@ -26,6 +33,33 @@ from .const import (
 )
 from .coordinator import STORED_TOKEN, STORED_TOKEN_AT
 
+TYPE_LABELS = {"fan": "Fan", "water_purifier": "Water purifier", "lock": "Lock"}
+
+
+def _device_options(devices: list[dict[str, Any]]) -> list[SelectOptionDict]:
+    def label(d: dict[str, Any]) -> str:
+        kind = TYPE_LABELS.get(d.get("device_type", ""), d.get("device_type", ""))
+        room = f", {d['room']}" if d.get("room") else ""
+        return f"{d.get('name') or d['device_id']} ({kind}{room})"
+
+    return [
+        SelectOptionDict(value=d["device_id"], label=label(d))
+        for d in sorted(
+            devices, key=lambda d: (d.get("device_type", ""), d.get("name") or "")
+        )
+    ]
+
+
+def _device_selector(devices: list[dict[str, Any]]) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=_device_options(devices),
+            multiple=True,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
+
+
 SCHEMA = vol.Schema(
     {
         vol.Required(CONF_API_KEY): str,
@@ -36,6 +70,10 @@ SCHEMA = vol.Schema(
 
 class AtombergConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    def __init__(self) -> None:
+        self._devices: list[dict[str, Any]] = []
+        self._data: dict[str, Any] = {}
 
     async def _validate(
         self, data: dict[str, Any]
@@ -57,7 +95,12 @@ class AtombergConfigFlow(ConfigFlow, domain=DOMAIN):
         except AtombergError:
             errors["base"] = "cannot_connect"
         else:
-            if not any(d.get("device_type") in SUPPORTED_TYPES for d in devices):
+            self._devices = [
+                d
+                for d in devices
+                if d.get("device_type") in SUPPORTED_TYPES and d.get("device_id")
+            ]
+            if not self._devices:
                 errors["base"] = "no_devices"
             if api.token:
                 extra = {
@@ -79,15 +122,43 @@ class AtombergConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             errors, extra = await self._validate(user_input)
             if not errors:
+                self._data = {
+                    CONF_API_KEY: user_input[CONF_API_KEY].strip(),
+                    CONF_REFRESH_TOKEN: user_input[CONF_REFRESH_TOKEN].strip(),
+                    **extra,
+                }
+                if len(self._devices) == 1:
+                    return self.async_create_entry(
+                        title="Atomberg Home", data=self._data
+                    )
+                return await self.async_step_devices()
+        return self.async_show_form(step_id="user", data_schema=SCHEMA, errors=errors)
+
+    async def async_step_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick which devices on the account this Home Assistant should load."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            chosen = user_input.get(CONF_DEVICES) or []
+            if chosen:
                 return self.async_create_entry(
                     title="Atomberg Home",
-                    data={
-                        CONF_API_KEY: user_input[CONF_API_KEY].strip(),
-                        CONF_REFRESH_TOKEN: user_input[CONF_REFRESH_TOKEN].strip(),
-                        **extra,
-                    },
+                    data=self._data,
+                    options={CONF_DEVICES: chosen},
                 )
-        return self.async_show_form(step_id="user", data_schema=SCHEMA, errors=errors)
+            errors["base"] = "no_devices_selected"
+        return self.async_show_form(
+            step_id="devices",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_DEVICES, default=[d["device_id"] for d in self._devices]
+                    ): _device_selector(self._devices)
+                }
+            ),
+            errors=errors,
+        )
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -124,13 +195,30 @@ class AtombergOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        all_devices = list(getattr(coordinator, "all_devices", {}).values())
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            if all_devices and not user_input.get(CONF_DEVICES):
+                errors["base"] = "no_devices_selected"
+            else:
+                return self.async_create_entry(data=user_input)
         opts = self.config_entry.options
+        device_field: dict[Any, Any] = {}
+        if all_devices:
+            device_field = {
+                vol.Required(
+                    CONF_DEVICES,
+                    default=opts.get(CONF_DEVICES)
+                    or [d["device_id"] for d in all_devices],
+                ): _device_selector(all_devices)
+            }
         return self.async_show_form(
             step_id="init",
+            errors=errors,
             data_schema=vol.Schema(
                 {
+                    **device_field,
                     vol.Required(
                         CONF_SCAN_INTERVAL,
                         default=opts.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MIN),

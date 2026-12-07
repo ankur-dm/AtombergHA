@@ -44,7 +44,8 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 | Usage stats | ✅ water saved, UV runtime, lifetime litres | ✅ energy, runtime | – |
 | Works without cloud | Partly (local readings, skip flow check) | Control and state | – |
 
-- One config entry covers every Atomberg device on your account.
+- One config entry covers the Atomberg devices on your account, and you choose which ones to load.
+- Ships its own icon (Home Assistant 2026.3 or newer shows it). It's an unofficial design, not Atomberg's logo.
 - UI setup with re-authentication and an options flow.
 - The access token is cached across restarts, so restarts don't use quota.
 - Commands update Home Assistant straight away. The next poll or local broadcast confirms them.
@@ -80,7 +81,7 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 
 ### 2. Add the integration
 
-**Settings → Devices & services → Add integration → Atomberg Home**, then paste both values. The integration checks them with one API call and adds every supported device on the account.
+**Settings → Devices & services → Add integration → Atomberg Home**, then paste both values. The integration checks them with one API call. If the account has more than one device, you then **choose which devices to load**. That's useful when one Atomberg account covers several homes. You can change the selection later under **Configure**, and devices you deselect are removed from Home Assistant.
 
 ### Options
 
@@ -88,6 +89,7 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 
 | Option | Default | Notes |
 |---|---|---|
+| Devices to load | All | Pick devices from your account, for example only this home's purifier. |
 | State poll interval | 20 min | Minimum 15 min. One call covers all devices. |
 | Usage stats interval | 6 h | Water saved, UV runtime, fan energy and runtime. |
 | Use the local network | On | Listens on UDP 5625 for fans and purifiers. Needed for *Skip flow check* and *Lifetime water consumption*. |

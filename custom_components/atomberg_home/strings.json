@@ -16,13 +16,21 @@
           "api_key": "API key",
           "refresh_token": "Refresh token"
         }
+      },
+      "devices": {
+        "title": "Choose devices",
+        "description": "Pick the Atomberg devices this Home Assistant should load. Devices you leave out are ignored. You can change this later under Configure.",
+        "data": {
+          "devices": "Devices"
+        }
       }
     },
     "error": {
       "invalid_auth": "Invalid API key or refresh token, or Developer Mode is off.",
       "cannot_connect": "Could not reach the Atomberg API.",
       "quota": "Daily API quota used up. It resets at 00:00 UTC.",
-      "no_devices": "No supported Wi-Fi device (fan, water purifier or smart lock) was found on this account."
+      "no_devices": "No supported Wi-Fi device (fan, water purifier or smart lock) was found on this account.",
+      "no_devices_selected": "Pick at least one device."
     },
     "abort": {
       "already_configured": "These credentials are already set up.",
@@ -37,9 +45,13 @@
         "data": {
           "scan_interval": "State poll interval (minutes)",
           "analytics_interval": "Usage stats poll interval (hours)",
-          "local_udp": "Use the local network (UDP 5625) for fans and purifiers"
+          "local_udp": "Use the local network (UDP 5625) for fans and purifiers",
+          "devices": "Devices to load"
         }
       }
+    },
+    "error": {
+      "no_devices_selected": "Pick at least one device."
     }
   },
   "entity": {

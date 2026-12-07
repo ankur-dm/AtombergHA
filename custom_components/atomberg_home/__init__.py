@@ -102,6 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AtombergConfigEntry) -> 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _remove_unselected_devices(hass, entry, coordinator)
     options = dict(entry.options)
 
     async def _async_options_changed(
@@ -114,6 +115,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: AtombergConfigEntry) -> 
 
     entry.async_on_unload(entry.add_update_listener(_async_options_changed))
     return True
+
+
+def _remove_unselected_devices(
+    hass: HomeAssistant, entry: AtombergConfigEntry, coordinator: AtombergCoordinator
+) -> None:
+    """Drop devices (and their entities) the user deselected in the options."""
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        ids = {i[1] for i in device.identifiers if i[0] == DOMAIN}
+        if ids and not ids & coordinator.devices.keys():
+            registry.async_update_device(
+                device.id, remove_config_entry_id=entry.entry_id
+            )
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: AtombergConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow deleting a device from the UI once it's no longer loaded."""
+    ids = {i[1] for i in device.identifiers if i[0] == DOMAIN}
+    return not ids & entry.runtime_data.devices.keys()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: AtombergConfigEntry) -> bool:
