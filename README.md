@@ -61,6 +61,10 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 
 ### HACS (recommended)
 
+[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ankur-dm&repository=AtombergHA&category=integration)
+
+Or by hand:
+
 1. In HACS, open **⋮ → Custom repositories**.
 2. Add `https://github.com/ankur-dm/AtombergHA` with category **Integration**.
 3. Search for **Atomberg Home**, install it and restart Home Assistant.
