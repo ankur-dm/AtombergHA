@@ -107,6 +107,10 @@ The integration comes with three cards, which load automatically: there's nothin
 
 <img src="images/cards.png" alt="Atomberg purifier, fan and lock cards" width="900">
 
+Tap the purifier to open it and see every filter's health. The pre-filter sits on the inlet line, under the incoming TDS.
+
+<img src="images/purifier-open.png" alt="Purifier card closed, and opened to show the filter cartridges" width="640">
+
 | Card | Shows |
 |---|---|
 | `custom:atomberg-purifier-card` | Input and output TDS, the inlet tap and pre-filter with its health, a tank that fills and ripples with the water level, the mode, faults. Tap the purifier to open it and see every filter's health; tap a filter for its history. **Controls** tab: modes, TDS threshold, skip flow check, sleep. **Insights** tab: filter health, usage, health checks. |
