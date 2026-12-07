@@ -36,16 +36,62 @@ from .coordinator import STORED_TOKEN, STORED_TOKEN_AT
 TYPE_LABELS = {"fan": "Fan", "water_purifier": "Water purifier", "lock": "Lock"}
 
 
+CONF_NETWORKS = "networks"
+# Form value for devices that don't report a Wi-Fi name.
+NO_NETWORK = "__unknown__"
+
+
+def _network(device: dict[str, Any]) -> str:
+    """Wi-Fi name of a device. The API has no homes, but this tells them apart."""
+    metadata = device.get("metadata")
+    ssid = metadata.get("ssid") if isinstance(metadata, dict) else None
+    return ssid if isinstance(ssid, str) and ssid else NO_NETWORK
+
+
+def _by_network(devices: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for device in devices:
+        groups.setdefault(_network(device), []).append(device)
+    # Devices without a Wi-Fi name go last.
+    return dict(sorted(groups.items(), key=lambda g: (g[0] == NO_NETWORK, g[0])))
+
+
+def _network_selector(devices: list[dict[str, Any]]) -> SelectSelector:
+    def label(network: str, members: list[dict[str, Any]]) -> str:
+        name = "Unknown Wi-Fi" if network == NO_NETWORK else network
+        names = sorted(d.get("name") or d["device_id"] for d in members)
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        return f"{name}: {', '.join(names[:3])}{more}"
+
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(value=network, label=label(network, members))
+                for network, members in _by_network(devices).items()
+            ],
+            multiple=True,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
+
+
 def _device_options(devices: list[dict[str, Any]]) -> list[SelectOptionDict]:
+    groups = _by_network(devices)
+
     def label(d: dict[str, Any]) -> str:
         kind = TYPE_LABELS.get(d.get("device_type", ""), d.get("device_type", ""))
         room = f", {d['room']}" if d.get("room") else ""
-        return f"{d.get('name') or d['device_id']} ({kind}{room})"
+        text = f"{d.get('name') or d['device_id']} ({kind}{room})"
+        if len(groups) == 1:
+            return text
+        network = _network(d)
+        return f"{'Unknown Wi-Fi' if network == NO_NETWORK else network}: {text}"
 
     return [
         SelectOptionDict(value=d["device_id"], label=label(d))
+        for members in groups.values()
         for d in sorted(
-            devices, key=lambda d: (d.get("device_type", ""), d.get("name") or "")
+            members, key=lambda d: (d.get("device_type", ""), d.get("name") or "")
         )
     ]
 
@@ -131,8 +177,32 @@ class AtombergConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_create_entry(
                         title="Atomberg Home", data=self._data
                     )
+                if len(_by_network(self._devices)) > 1:
+                    return await self.async_step_networks()
                 return await self.async_step_devices()
         return self.async_show_form(step_id="user", data_schema=SCHEMA, errors=errors)
+
+    async def async_step_networks(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """One account can cover several homes: pick them by Wi-Fi network."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if chosen := user_input.get(CONF_NETWORKS):
+                self._devices = [d for d in self._devices if _network(d) in chosen]
+                return await self.async_step_devices()
+            errors["base"] = "no_networks_selected"
+        return self.async_show_form(
+            step_id="networks",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_NETWORKS, default=[]): _network_selector(
+                        self._devices
+                    )
+                }
+            ),
+            errors=errors,
+        )
 
     async def async_step_devices(
         self, user_input: dict[str, Any] | None = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, date, time
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -15,7 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.atomberg_home import sleep_window
 from custom_components.atomberg_home.const import DOMAIN
 
-from .conftest import BASE, DEV, FAN, LOCK
+from .conftest import ANALYTICS, BASE, DEV, DEVICES, FAN, LOCK, STATE
 
 DATA = {"api_key": "k", "refresh_token": "r"}
 
@@ -68,6 +69,61 @@ async def test_config_flow(hass: HomeAssistant, api_mock) -> None:
     # Only the purifier is loaded; the fan and lock are left out.
     assert hass.states.get(_eid(hass, "sensor", DEV, "tank_tds")) is not None
     assert not hass.states.async_entity_ids("fan")
+
+
+async def test_config_flow_groups_by_wifi(hass: HomeAssistant, api_mock) -> None:
+    """Devices on several Wi-Fi networks: pick the network first, then devices."""
+    wifi = {DEV: "Home A", FAN: "Home B"}  # the lock reports no Wi-Fi name
+    devices = copy.deepcopy(DEVICES)
+    for d in devices["message"]["devices_list"]:
+        if d["device_id"] in wifi:
+            d["metadata"] = {"ssid": wifi[d["device_id"]]}
+    api_mock.clear_requests()
+    api_mock.get(
+        f"{BASE}/get_access_token",
+        json={"status": "Success", "message": {"access_token": "acc"}},
+    )
+    api_mock.get(f"{BASE}/get_list_of_devices", json=devices)
+    api_mock.get(f"{BASE}/get_device_state", json=STATE)
+    api_mock.get(f"{BASE}/get_device_analytics", json=ANALYTICS)
+
+    def options(result, key):
+        return result["data_schema"].schema[key].config["options"]
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch("custom_components.atomberg_home.local.LocalDevices.start"):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], DATA)
+        assert result["step_id"] == "networks"
+        assert [o["label"] for o in options(result, "networks")] == [
+            "Home A: Kitchen Purifier",
+            "Home B: Bedroom Fan",
+            "Unknown Wi-Fi: Front Door",
+        ]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"networks": []}
+        )
+        assert result["errors"] == {"base": "no_networks_selected"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"networks": ["Home A"]}
+        )
+        assert result["step_id"] == "devices"
+        assert [o["value"] for o in options(result, "devices")] == [DEV]
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"] == {"devices": [DEV]}
+    assert not hass.states.async_entity_ids("fan")
+
+    # Configure still offers every device, labelled with its network.
+    entry = result["result"]
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert [o["label"] for o in options(result, "devices")] == [
+        "Home A: Kitchen Purifier (Water purifier, Kitchen)",
+        "Home B: Bedroom Fan (Fan, Bedroom)",
+        "Unknown Wi-Fi: Front Door (Lock)",
+    ]
 
 
 async def test_options_deselect_removes_device(hass: HomeAssistant, api_mock) -> None:

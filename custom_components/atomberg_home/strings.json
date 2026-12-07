@@ -9,12 +9,11 @@
           "refresh_token": "Refresh token"
         }
       },
-      "reauth_confirm": {
-        "title": "Re-enter Atomberg credentials",
-        "description": "The API key or refresh token was rejected, or Developer Mode was turned off. Generate new credentials in the Atomberg Home app.",
+      "networks": {
+        "title": "Choose Wi-Fi networks",
+        "description": "Your Atomberg devices are on more than one Wi-Fi network, which usually means more than one home. Pick the networks whose devices this Home Assistant should load.",
         "data": {
-          "api_key": "API key",
-          "refresh_token": "Refresh token"
+          "networks": "Wi-Fi networks"
         }
       },
       "devices": {
@@ -23,6 +22,14 @@
         "data": {
           "devices": "Devices"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-enter Atomberg credentials",
+        "description": "The API key or refresh token was rejected, or Developer Mode was turned off. Generate new credentials in the Atomberg Home app.",
+        "data": {
+          "api_key": "API key",
+          "refresh_token": "Refresh token"
+        }
       }
     },
     "error": {
@@ -30,7 +37,8 @@
       "cannot_connect": "Could not reach the Atomberg API.",
       "quota": "Daily API quota used up. It resets at 00:00 UTC.",
       "no_devices": "No supported Wi-Fi device (fan, water purifier or smart lock) was found on this account.",
-      "no_devices_selected": "Pick at least one device."
+      "no_devices_selected": "Pick at least one device.",
+      "no_networks_selected": "Pick at least one Wi-Fi network."
     },
     "abort": {
       "already_configured": "These credentials are already set up.",

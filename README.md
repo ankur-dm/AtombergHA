@@ -81,7 +81,7 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 
 ### 2. Add the integration
 
-**Settings → Devices & services → Add integration → Atomberg Home**, then paste both values. The integration checks them with one API call. If the account has more than one device, you then **choose which devices to load**. That's useful when one Atomberg account covers several homes. You can change the selection later under **Configure**, and devices you deselect are removed from Home Assistant.
+**Settings → Devices & services → Add integration → Atomberg Home**, then paste both values. The integration checks them with one API call. If the account has more than one device, you then **choose which devices to load**. If your devices are on more than one Wi-Fi network, you first **choose the networks**, so you can leave out a second home in one go. Atomberg's API doesn't list homes, so a home with two Wi-Fi names shows up as two networks. You can change the selection later under **Configure**, and devices you deselect are removed from Home Assistant.
 
 ### Options
 
