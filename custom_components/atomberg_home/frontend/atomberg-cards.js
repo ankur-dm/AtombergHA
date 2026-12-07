@@ -113,9 +113,17 @@ const STYLE = `
   .filling .bubble:nth-child(3) { animation-delay: 1.7s; }
   @keyframes wave { to { transform: translateX(-140px); } }
   @keyframes rise { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: .7; } 100% { opacity: 0; transform: translateY(-90px); } }
+  .hero svg [data-more], .hero svg [data-open] { cursor: pointer; }
+  .inflow { stroke-dasharray: 3 7; opacity: 0; }
+  .filling .inflow { opacity: 1; animation: flow .8s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -10; } }
+  .internals { animation: openup .45s cubic-bezier(.2,.8,.2,1) both; transform-box: fill-box; transform-origin: center; }
+  .cart-fill { animation: grow 1.1s .15s cubic-bezier(.2,.8,.2,1) both; transform-box: fill-box; transform-origin: bottom; }
+  @keyframes openup { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+  @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
   .fanspin { transform-origin: 100px 100px; animation: spin var(--spin, 0s) linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .bubble { animation: none !important; } .water { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .bubble, .inflow, .internals, .cart-fill { animation: none !important; } .water { transition: none; } }
 `;
 
 const esc = (s) =>
@@ -240,7 +248,7 @@ class AtombergBaseCard extends HTMLElement {
       const s = this._hass.states[id];
       return s ? `${s.state}|${JSON.stringify(s.attributes)}` : "";
     });
-    const sig = [dev, this._tab, this._armed, this._filling, JSON.stringify(this._config), ...watched].join("~");
+    const sig = [dev, this._tab, this._armed, this._filling, this._open, JSON.stringify(this._config), ...watched].join("~");
     if (sig === this._sig) return;
     this._sig = sig;
 
@@ -301,7 +309,7 @@ class AtombergBaseCard extends HTMLElement {
   }
 
   _onClick(ev) {
-    const t = ev.target.closest("button, [data-more]");
+    const t = ev.target.closest("button, [data-more], [data-open]");
     if (!t) return;
     const d = t.dataset;
     if (d.tab) {
@@ -311,6 +319,9 @@ class AtombergBaseCard extends HTMLElement {
       this.call("switch", "toggle", d.toggle);
     } else if (d.select) {
       this.call("select", "select_option", d.select, { option: d.option });
+    } else if (d.open) {
+      this._open = !this._open;
+      this._render();
     } else if (d.more) {
       this.more(d.more);
     } else if (d.press) {
@@ -341,27 +352,68 @@ class AtombergBaseCard extends HTMLElement {
 // Purifier
 
 const FILTERS = [
-  ["health_pre_filter", "Pre-filter"],
-  ["health_sediment_filter", "Inline sediment"],
-  ["health_pre_carbon_filter", "Pre-carbon"],
-  ["health_ro_membrane", "RO membrane"],
-  ["health_uf_membrane", "UF membrane"],
-  ["health_uv_lamp", "UV lamp"],
-  ["health_pump", "Pump"],
-  ["health_alkaliser", "Alkaliser"],
+  ["health_pre_filter", "Pre-filter", "PRE"],
+  ["health_sediment_filter", "Inline sediment", "SED"],
+  ["health_pre_carbon_filter", "Pre-carbon", "CARB"],
+  ["health_ro_membrane", "RO membrane", "RO"],
+  ["health_uf_membrane", "UF membrane", "UF"],
+  ["health_uv_lamp", "UV lamp", "UV"],
+  ["health_pump", "Pump", "PUMP"],
+  ["health_alkaliser", "Alkaliser", "ALK"],
 ];
 
 // Body interior used for the water: x 31..169, y 9..235.
 const TANK_TOP = 9;
 const TANK_H = 226;
-function purifierSvg(tds, filling) {
+const healthColor = (pct) =>
+  pct === undefined ? "#50565d" : pct <= 10 ? "#ff7a6b" : pct <= 25 ? "#e7b54a" : "#7fd1d8";
+
+/** The pre-filter sits on the inlet line, between the tap and the purifier. */
+function preFilter(filters) {
+  const f = filters.find(([k]) => k === "health_pre_filter");
+  if (!f) return `<path d="M-20 176 V222" stroke="#5a6067" stroke-width="5"/>`;
+  const pct = f[2];
+  const v = pct === undefined ? 0 : Math.max(0, Math.min(100, pct));
+  const fh = (40 * v) / 100;
+  return `<g data-more="health_pre_filter" aria-label="Pre-filter ${pct === undefined ? "unknown" : Math.round(v) + "%"}">
+    <rect x="-31" y="174" width="22" height="50" rx="9" fill="#101214" stroke="#4a5057"/>
+    <rect class="cart-fill" x="-28" y="${221 - fh}" width="16" height="${fh}" rx="6" fill="${healthColor(pct)}" opacity=".85"/>
+    <text x="10" y="203" text-anchor="middle" font-size="8.5" fill="${pct === undefined ? "#9aa0a6" : healthColor(pct)}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
+    <text x="-42" y="203" text-anchor="middle" font-size="5" letter-spacing=".6" fill="#c9c9c6" transform="rotate(-90 -42 203)">PRE-FILTER</text>
+  </g>`;
+}
+
+/** The purifier opened up: one cartridge per filter, filled to its health %. */
+function internals(filters) {
+  const W = 24, H = 74, cols = [42, 72, 102, 132], rows = [18, 116];
+  // The pre-filter is drawn outside, on the inlet line; the rest sit inside, 4 + 3.
+  const carts = filters
+    .filter(([k]) => k !== "health_pre_filter")
+    .map(([key, short, pct], i) => {
+      const x = cols[i % 4], y = rows[Math.floor(i / 4)];
+      const v = pct === undefined ? 0 : Math.max(0, Math.min(100, pct));
+      const color = healthColor(pct);
+      const fh = ((H - 6) * v) / 100;
+      return `<g data-more="${key}" aria-label="${esc(short)} ${pct === undefined ? "unknown" : Math.round(v) + "%"}">
+        <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="11" fill="#101214" stroke="#4a5057"/>
+        <rect class="cart-fill" x="${x + 3}" y="${y + H - 3 - fh}" width="${W - 6}" height="${fh}" rx="8" fill="${color}" opacity=".85" style="animation-delay:${0.1 + i * 0.06}s"/>
+        <text x="${x + W / 2}" y="${y + H + 10}" text-anchor="middle" font-size="8.5" fill="${pct === undefined ? "#9aa0a6" : color}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
+        <text x="${x + W / 2}" y="${y + H + 18}" text-anchor="middle" font-size="5" letter-spacing=".6" fill="#c9c9c6">${esc(short)}</text>
+      </g>`;
+    })
+    .join("");
+  return `<g class="internals"><rect x="34" y="12" width="132" height="220" rx="13" fill="#15171a" opacity=".72" data-open="1"/>${carts}
+    <text x="100" y="228" text-anchor="middle" font-size="5.5" letter-spacing="1.5" fill="#6d737a" data-open="1">TAP TO CLOSE</text></g>`;
+}
+
+function purifierSvg(tds, filling, inTds, open, filters) {
   // Two copies of a wave, 140 px period, wide enough to slide left forever.
   const wave = (y, amp) => {
     let d = `M0 ${y}`;
     for (let i = 0; i < 6; i++) d += ` q 35 ${-amp} 70 0 t 70 0`;
     return d + ` V 260 H 0 Z`;
   };
-  return `<svg viewBox="0 0 200 250" width="190" height="238" aria-hidden="true" class="${filling ? "filling" : ""}">
+  return `<svg viewBox="-52 0 252 250" width="232" height="230" role="img" aria-label="Water purifier" class="${filling ? "filling" : ""}">
     <defs>
       <clipPath id="pbody"><rect x="31" y="9" width="138" height="226" rx="15"/></clipPath>
       <linearGradient id="pw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb3be" stop-opacity=".75"/><stop offset="1" stop-color="#0d4249" stop-opacity=".95"/></linearGradient>
@@ -370,7 +422,21 @@ function purifierSvg(tds, filling) {
       <radialGradient id="pr" cx="0.5" cy="0.4" r="0.6"><stop offset="0" stop-color="#23272c"/><stop offset="1" stop-color="#0e1012"/></radialGradient>
     </defs>
     <ellipse cx="100" cy="240" rx="70" ry="7" fill="#000" opacity="0.5"/>
-    <rect x="30" y="8" width="140" height="228" rx="16" fill="url(#pb)" stroke="#3a3f45"/>
+    <g data-more="input_tds" aria-label="Incoming water">
+      <rect x="-50" y="96" width="64" height="30" rx="15" fill="#1d2024" stroke="#33383e"/>
+      <text x="-38" y="109" font-size="6" letter-spacing="1.2" fill="#9aa0a6">IN</text>
+      <text x="-38" y="120" font-size="11" fill="#f2f2f0">${esc(inTds)}<tspan font-size="6" fill="#9aa0a6"> ppm</tspan></text>
+      <rect x="-50" y="134" width="8" height="34" rx="2" fill="#26292d" stroke="#3a3f45"/>
+      <rect x="-42" y="146" width="12" height="9" rx="2" fill="#6f757c"/>
+      <rect x="-37" y="137" width="3" height="9" fill="#8d9298"/>
+      <rect x="-44" y="134" width="17" height="4" rx="2" fill="#e7b54a"/>
+    </g>
+    <path d="M-30 150.5 H-20 V176" fill="none" stroke="#5a6067" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="inflow" d="M-30 150.5 H-20 V176" fill="none" stroke="#9fe3ea" stroke-width="2" stroke-linecap="round"/>
+    <path d="M-20 222 V228 H31" fill="none" stroke="#5a6067" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="inflow" d="M-20 222 V228 H31" fill="none" stroke="#9fe3ea" stroke-width="2" stroke-linecap="round"/>
+    ${preFilter(filters)}
+    <rect x="30" y="8" width="140" height="228" rx="16" fill="url(#pb)" stroke="#3a3f45" data-open="1"/>
     <g clip-path="url(#pbody)">
       <g class="water" id="water" style="transform: translateY(${TANK_H}px)">
         <g transform="translate(0 ${TANK_TOP})">
@@ -380,6 +446,7 @@ function purifierSvg(tds, filling) {
         </g>
       </g>
     </g>
+    ${open ? internals(filters) : `<g data-open="1">
     <rect x="40" y="18" width="120" height="78" rx="9" fill="url(#pt)" stroke="#3a4046"/>
     <circle cx="100" cy="88" r="44" fill="url(#pr)" stroke="#5a6067" stroke-width="2"/>
     <circle cx="100" cy="88" r="38" fill="none" stroke="#2f3439"/>
@@ -389,6 +456,9 @@ function purifierSvg(tds, filling) {
     <rect x="95" y="132" width="10" height="20" rx="4" fill="#8d9298"/>
     <circle cx="100" cy="186" r="2" fill="#e7b54a"/>
     <path d="M58 214 H142" stroke="#2f3439" stroke-width="2" stroke-linecap="round"/>
+    <text x="100" y="228" text-anchor="middle" font-size="5.5" letter-spacing="1.5" fill="#6d737a">TAP TO OPEN</text>
+    </g>`}
+    <circle cx="31" cy="228" r="3.5" fill="#1d2024" stroke="#e7b54a" stroke-width="1.2"/>
   </svg>`;
 }
 
@@ -475,7 +545,13 @@ class AtombergPurifierCard extends AtombergBaseCard {
     return `
       <div class="hero">
         <div class="side">Designed around your water</div>
-        ${purifierSvg(out, this._filling)}
+        ${purifierSvg(
+          out,
+          this._filling,
+          this.val("input_tds") ?? "–",
+          this._open,
+          FILTERS.filter(([k]) => this.st(k)).map(([k, , short]) => [k, short, this.num(k)])
+        )}
         ${model ? `<div class="model">${esc(model)}</div>` : ""}
       </div>
       <div class="tiles">
