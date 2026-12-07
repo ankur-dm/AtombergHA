@@ -165,6 +165,7 @@ Atomberg devices broadcast on UDP **5625**: a short beacon about once a second, 
 
 - **Fans:** commands go over the LAN when the fan has been heard, and through the cloud otherwise. State updates arrive instantly.
 - **Purifiers:** the broadcast carries 61 values. The integration decodes mode, TDS, fallback mode, TDS threshold, skip flow check, UV runtime, lifetime consumption and water saved.
+- **Asking for the status:** purifiers only broadcast their full status after a command, and no read command is known. When a purifier appears on the network, or hasn't sent a status for 15 minutes, the integration resends the TDS threshold it already has. This changes nothing and triggers the broadcast.
 - **Skip flow check** (`bypass_water_check`) is not in Atomberg's public API, which answers HTTP 400 for series W2. It therefore only works locally. The switch shows as *unavailable* until the purifier has been heard on your network.
 
 The purifier's local format is undocumented, so a firmware update could change it. Please open an issue if values look wrong.

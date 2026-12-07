@@ -66,8 +66,8 @@ async def test_config_flow(hass: HomeAssistant, api_mock) -> None:
     assert result["data"]["access_token"] == "acc"
     assert result["options"] == {"devices": [DEV]}
     # Only the purifier is loaded; the fan and lock are left out.
-    assert hass.states.get("sensor.kitchen_purifier_tank_tds") is not None
-    assert hass.states.get("fan.bedroom_fan") is None
+    assert hass.states.get(_eid(hass, "sensor", DEV, "tank_tds")) is not None
+    assert not hass.states.async_entity_ids("fan")
 
 
 async def test_options_deselect_removes_device(hass: HomeAssistant, api_mock) -> None:
@@ -75,7 +75,8 @@ async def test_options_deselect_removes_device(hass: HomeAssistant, api_mock) ->
 
     entry = await _setup(hass)
     registry = dr.async_get(hass)
-    assert registry.async_get_device(identifiers={(DOMAIN, FAN)})
+    fan_entry = er.async_get(hass).async_get(_eid(hass, "fan", FAN, "fan"))
+    assert registry.async_get(fan_entry.device_id)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(
@@ -89,8 +90,8 @@ async def test_options_deselect_removes_device(hass: HomeAssistant, api_mock) ->
     )
     await hass.async_block_till_done()
     assert entry.options["devices"] == [DEV, LOCK]
-    assert registry.async_get_device(identifiers={(DOMAIN, FAN)}) is None
-    assert hass.states.get("fan.bedroom_fan") is None
+    assert registry.async_get(fan_entry.device_id) is None
+    assert not hass.states.async_entity_ids("fan")
 
 
 async def test_config_flow_bad_auth(hass: HomeAssistant, aioclient_mock) -> None:
@@ -416,3 +417,56 @@ async def test_skip_flow_check_local(hass: HomeAssistant, api_mock) -> None:
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(sw).state == "on"
+
+
+async def test_purifier_local_state_is_requested(hass: HomeAssistant, api_mock) -> None:
+    """Purifiers stay silent until commanded, so ask for the status when one appears."""
+    from custom_components.atomberg_home.local import LocalDevices
+
+    sent = []
+
+    class FakeTransport:
+        def sendto(self, data, addr):
+            sent.append((data, addr))
+
+        def close(self):
+            pass
+
+    async def fake_start(self, port=5625):
+        self._transport = FakeTransport()
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=DATA, unique_id="x", options={"local_udp": True}
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start", fake_start):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert sent == []  # not heard yet
+
+    # First beacon: resend the threshold the cloud reports (180), nothing else.
+    request = (b'{"tds_threshold": 180}', ("192.0.2.149", 5600))
+    beacon = f"{DEV}_W2".encode()
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent == [request]
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent == [request]  # only when newly seen
+
+    # A fan beacon never triggers a request.
+    coordinator.local.handle(f"{FAN}I1".encode(), "192.0.2.50")
+    assert sent == [request]
+
+    # A recent local status means the next poll doesn't ask again.
+    msg = '{"device_id":"%s","message_id":"r1","state_string":"%s"}' % (
+        DEV,
+        _purifier_state_string(0),
+    )
+    coordinator.local.handle(msg.encode().hex().encode(), "192.0.2.149")
+    await coordinator.async_refresh()
+    assert sent == [request]
+
+    # An old one does, with the freshly polled threshold.
+    coordinator.data[DEV].state["local_seen_at"] = 0
+    await coordinator.async_refresh()
+    assert sent == [request, request]

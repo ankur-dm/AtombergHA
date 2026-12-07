@@ -37,6 +37,8 @@ PURIFIER_LOCAL_ONLY: Final = frozenset({"bypass_water_check"})
 UDP_LISTEN_PORT: Final = 5625
 UDP_COMMAND_PORT: Final = 5600
 BEACON_TIMEOUT_S: Final = 30
+# Ask a purifier for its local status when none has arrived for this long.
+LOCAL_STATE_MAX_AGE_S: Final = 15 * 60
 
 FAN_SPEED_COUNT: Final = 6
 # {"timer": val} -> hours
