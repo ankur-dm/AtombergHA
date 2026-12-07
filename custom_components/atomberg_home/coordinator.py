@@ -224,10 +224,34 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
             self.local.stop()
         await super().async_shutdown()
 
+    def _stored_threshold(self, device_id: str) -> Any:
+        for record in self.config_entry.data.get(CONF_LOCAL_DEVICES) or []:
+            if record.get("device_id") == device_id:
+                return record.get("tds_threshold")
+        return None
+
+    @callback
+    def _remember_threshold(self, device_id: str, threshold: Any) -> None:
+        """Local-only: keep the TDS threshold, the safe value to re-send after a restart."""
+        if not isinstance(threshold, (int, float)) or threshold == self._stored_threshold(
+            device_id
+        ):
+            return
+        entry = self.config_entry
+        devices = [
+            {**r, "tds_threshold": int(threshold)} if r.get("device_id") == device_id else r
+            for r in entry.data.get(CONF_LOCAL_DEVICES) or []
+        ]
+        self.hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_LOCAL_DEVICES: devices}
+        )
+
     @callback
     def _on_local_state(self, device_id: str, state: dict[str, Any]) -> None:
         if not self.data or device_id not in self.data:
             return
+        if not self.cloud and "tds_threshold" in state:
+            self._remember_threshold(device_id, state["tds_threshold"])
         if self.data[device_id].type == DEVICE_TYPE_PURIFIER:
             # Local purifier state lacks cloud-only keys; merge, don't replace.
             state = {**state, "local_seen_at": int(datetime.now(UTC).timestamp())}
@@ -327,11 +351,12 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         )
         if tries and now - asked_at < wait:
             return
-        if not self.cloud:
-            if self.local.send(device_id, READ_COMMAND):
-                self._local_asked[device_id] = (now, tries + 1)
-            return
         threshold = device.state.get("tds_threshold")
+        if not self.cloud:
+            # Newer firmware answers a read; older only answers a command.
+            self.local.send(device_id, READ_COMMAND)
+            if threshold is None:
+                threshold = self._stored_threshold(device_id)
         if (
             isinstance(threshold, (int, float))
             and TDS_THRESHOLD_MIN <= threshold <= TDS_THRESHOLD_MAX
@@ -371,6 +396,8 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         for dev_id in self.of_type(DEVICE_TYPE_PURIFIER):
             if self.local:
                 self.local.send(dev_id, READ_COMMAND)
+                if self.heard_locally(dev_id):
+                    self._request_local_state(dev_id)
         if first and self.local:
             # Give purifiers a moment to answer, so setup starts with readings.
             for _ in range(20):

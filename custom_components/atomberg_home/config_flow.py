@@ -486,6 +486,8 @@ class AtombergOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult | None:
         """Forget the account; keep the same devices (and their entities) locally."""
         entry = self.config_entry
+        coordinator = getattr(entry, "runtime_data", None)
+        data = (coordinator.data or {}) if coordinator else {}
         if any(
             e.unique_id == LOCAL_UNIQUE_ID and e.entry_id != entry.entry_id
             for e in self.hass.config_entries.async_entries(DOMAIN)
@@ -499,6 +501,10 @@ class AtombergOptionsFlow(OptionsFlow):
                 "device_type": d.get("device_type"),
                 "series": d.get("series"),
                 "name": d.get("name"),
+                # Re-sent to make an older purifier report its status.
+                "tds_threshold": data[d["device_id"]].state.get("tds_threshold")
+                if d["device_id"] in data
+                else None,
             }
             for d in all_devices
             if d["device_id"] in chosen and d.get("device_type") != DEVICE_TYPE_LOCK
