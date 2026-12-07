@@ -335,9 +335,9 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
     def _request_local_state(self, device_id: str) -> None:
         """Make a purifier broadcast its full status if we have no recent one.
 
-        Purifiers only broadcast after a command, and there is no known read
-        command. Sending the TDS threshold they already have changes nothing
-        and triggers the broadcast.
+        Purifiers stay quiet until asked. {"read": 1} makes a W2 answer within
+        a second (checked 10 of 10 on firmware 4.2.4). If reads go unanswered,
+        re-sending the TDS threshold it already has also makes it report.
         """
         device = self.data[device_id]
         if not self.local or device.type != DEVICE_TYPE_PURIFIER:
@@ -351,18 +351,19 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         )
         if tries and now - asked_at < wait:
             return
+        if not self.local.send(device_id, READ_COMMAND):
+            return
+        self._local_asked[device_id] = (now, tries + 1)
+        if tries < 2:
+            return
         threshold = device.state.get("tds_threshold")
-        if not self.cloud:
-            # Newer firmware answers a read; older only answers a command.
-            self.local.send(device_id, READ_COMMAND)
-            if threshold is None:
-                threshold = self._stored_threshold(device_id)
+        if threshold is None and not self.cloud:
+            threshold = self._stored_threshold(device_id)
         if (
             isinstance(threshold, (int, float))
             and TDS_THRESHOLD_MIN <= threshold <= TDS_THRESHOLD_MAX
-            and self.local.send(device_id, {"tds_threshold": int(threshold)})
         ):
-            self._local_asked[device_id] = (now, tries + 1)
+            self.local.send(device_id, {"tds_threshold": int(threshold)})
 
     def _persist_token(self) -> None:
         """Keep the access token across restarts so we don't spend quota on it."""
@@ -395,9 +396,8 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
             self.data = result
         for dev_id in self.of_type(DEVICE_TYPE_PURIFIER):
             if self.local:
+                # Readings every poll; the threshold fallback stays rate-limited.
                 self.local.send(dev_id, READ_COMMAND)
-                if self.heard_locally(dev_id):
-                    self._request_local_state(dev_id)
         if first and self.local:
             # Give purifiers a moment to answer, so setup starts with readings.
             for _ in range(20):

@@ -396,9 +396,9 @@ async def test_fan_command_goes_local_when_seen(hass: HomeAssistant, api_mock) -
 
 def _purifier_state_string(bypass: int = 0) -> str:
     vals = ["0"] * 61
-    vals[5] = "1"  # mode ADAPTIVE
+    vals[17] = "1"  # mode ADAPTIVE
     vals[6] = "212"  # input TDS
-    vals[8] = "48"  # tank TDS
+    vals[41] = "48"  # output TDS shown by the app
     vals[16] = "600000"
     vals[19] = "1555100"  # lifetime mL
     vals[26] = "143640"  # UV seconds -> 39.9 h
@@ -508,8 +508,8 @@ async def test_purifier_local_state_is_requested(hass: HomeAssistant, api_mock) 
     coordinator = entry.runtime_data
     assert sent == []  # not heard yet
 
-    # First beacon: resend the threshold the cloud reports (180), nothing else.
-    request = (b'{"tds_threshold": 180}', ("192.0.2.149", 5600))
+    # First beacon: ask for the status.
+    request = (b'{"read": 1}', ("192.0.2.149", 5600))
     beacon = f"{DEV}_W2".encode()
     coordinator.local.handle(beacon, "192.0.2.149")
     assert sent == [request]
@@ -543,6 +543,11 @@ async def test_purifier_local_state_is_requested(hass: HomeAssistant, api_mock) 
     coordinator.local.handle(beacon, "192.0.2.149")
     assert sent == [request] * 3
 
+    # Reads unanswered twice: also re-send the threshold it already has.
+    coordinator._local_asked[DEV] = (0.0, 2)
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent[-2:] == [request, (b'{"tds_threshold": 180}', ("192.0.2.149", 5600))]
+
 
 async def test_purifier_heard_before_first_poll(hass: HomeAssistant, api_mock) -> None:
     """A purifier heard while setup is still loading must be asked afterwards."""
@@ -569,7 +574,7 @@ async def test_purifier_heard_before_first_poll(hass: HomeAssistant, api_mock) -
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     entry.runtime_data.local.handle(f"{DEV}_W2".encode(), "192.0.2.149")
-    assert sent == [b'{"tds_threshold": 180}']
+    assert sent == [b'{"read": 1}']
 
 
 # Counters read from a real W2; the app showed the percentages below that day.

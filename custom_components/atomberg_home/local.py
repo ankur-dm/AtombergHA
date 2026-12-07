@@ -41,9 +41,12 @@ NO_COMMAND = "No command detected in the message"
 
 # state_string index -> API-style state key (purifier, series W2).
 PURIFIER_FIELDS: dict[int, str] = {
-    5: "mode",
+    # 17 is the selected mode (follows a mode command at once). 5 stayed put
+    # in that test: possibly the mode running right now; not used.
+    17: "mode",
     6: "input_tds",
-    8: "tank_tds",
+    # The app's output TDS is 41. 8 reads a little lower and drifts.
+    41: "tank_tds",
     28: "fallback_mode",
     30: "idle_sleep",
     32: "tds_threshold",
