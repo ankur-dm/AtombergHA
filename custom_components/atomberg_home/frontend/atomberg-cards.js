@@ -26,8 +26,9 @@ const STYLE = `
     color: var(--ab-text);
     border-radius: 28px;
     border: 1px solid rgba(255,255,255,0.06);
-    padding: 22px 22px 18px;
+    padding: var(--ab-pad, 22px) var(--ab-pad, 22px) 18px;
     overflow: hidden;
+    container-type: inline-size;
     font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif);
   }
   .head { display: flex; align-items: center; gap: 14px; }
@@ -123,6 +124,28 @@ const STYLE = `
   @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
   .fanspin { transform-origin: 100px 100px; animation: spin var(--spin, 0s) linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .art { display: block; width: 100%; height: auto; max-width: var(--art-max, 300px); }
+  .art.pur { --art-max: 340px; min-width: 220px; }
+  .art.fan { --art-max: 220px; }
+  .art.lock { --art-max: 170px; }
+  .ov { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .ovbody { min-width: 0; }
+  @container (min-width: 640px) {
+    .ov { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+    .ov .tiles { margin-top: 0; }
+    .art.pur { --art-max: 400px; }
+    .hero .side { display: none; }
+  }
+  @container (max-width: 380px) {
+    .hero .side { display: none; }
+    .tabs { gap: 18px; }
+    .tile { padding: 12px; border-radius: 14px; }
+    .tile .val { font-size: 28px; }
+    .name { font-size: 20px; }
+  }
+  @container (max-width: 300px) {
+    .tiles { grid-template-columns: 1fr; }
+  }
   @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .bubble, .inflow, .internals, .cart-fill { animation: none !important; } .water { transition: none; } }
 `;
 
@@ -378,14 +401,14 @@ function preFilter(filters) {
   return `<g data-more="health_pre_filter" aria-label="Pre-filter ${pct === undefined ? "unknown" : Math.round(v) + "%"}">
     <rect x="-31" y="174" width="22" height="50" rx="9" fill="#101214" stroke="#4a5057"/>
     <rect class="cart-fill" x="-28" y="${221 - fh}" width="16" height="${fh}" rx="6" fill="${healthColor(pct)}" opacity=".85"/>
-    <text x="10" y="203" text-anchor="middle" font-size="8.5" fill="${pct === undefined ? "#9aa0a6" : healthColor(pct)}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
-    <text x="-42" y="203" text-anchor="middle" font-size="5" letter-spacing=".6" fill="#c9c9c6" transform="rotate(-90 -42 203)">PRE-FILTER</text>
+    <text x="11" y="203" text-anchor="middle" font-size="11" font-weight="500" fill="${pct === undefined ? "#9aa0a6" : healthColor(pct)}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
+    <text x="-42" y="199" text-anchor="middle" font-size="7" letter-spacing=".5" fill="#d6d6d3" transform="rotate(-90 -42 199)">PRE-FILTER</text>
   </g>`;
 }
 
 /** The purifier opened up: one cartridge per filter, filled to its health %. */
 function internals(filters) {
-  const W = 24, H = 74, cols = [42, 72, 102, 132], rows = [18, 116];
+  const W = 24, H = 68, cols = [42, 72, 102, 132], rows = [16, 114];
   // The pre-filter is drawn outside, on the inlet line; the rest sit inside, 4 + 3.
   const carts = filters
     .filter(([k]) => k !== "health_pre_filter")
@@ -397,13 +420,13 @@ function internals(filters) {
       return `<g data-more="${key}" aria-label="${esc(short)} ${pct === undefined ? "unknown" : Math.round(v) + "%"}">
         <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="11" fill="#101214" stroke="#4a5057"/>
         <rect class="cart-fill" x="${x + 3}" y="${y + H - 3 - fh}" width="${W - 6}" height="${fh}" rx="8" fill="${color}" opacity=".85" style="animation-delay:${0.1 + i * 0.06}s"/>
-        <text x="${x + W / 2}" y="${y + H + 10}" text-anchor="middle" font-size="8.5" fill="${pct === undefined ? "#9aa0a6" : color}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
-        <text x="${x + W / 2}" y="${y + H + 18}" text-anchor="middle" font-size="5" letter-spacing=".6" fill="#c9c9c6">${esc(short)}</text>
+        <text x="${x + W / 2}" y="${y + H + 12}" text-anchor="middle" font-size="11" font-weight="500" fill="${pct === undefined ? "#9aa0a6" : color}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
+        <text x="${x + W / 2}" y="${y + H + 21}" text-anchor="middle" font-size="7" letter-spacing=".5" fill="#d6d6d3">${esc(short)}</text>
       </g>`;
     })
     .join("");
   return `<g class="internals"><rect x="34" y="12" width="132" height="220" rx="13" fill="#15171a" opacity=".72" data-open="1"/>${carts}
-    <text x="100" y="228" text-anchor="middle" font-size="5.5" letter-spacing="1.5" fill="#6d737a" data-open="1">TAP TO CLOSE</text></g>`;
+    <text x="100" y="228" text-anchor="middle" font-size="7" letter-spacing="1.2" fill="#9aa0a6" data-open="1">TAP TO CLOSE</text></g>`;
 }
 
 function purifierSvg(tds, filling, inTds, open, filters) {
@@ -413,7 +436,7 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     for (let i = 0; i < 6; i++) d += ` q 35 ${-amp} 70 0 t 70 0`;
     return d + ` V 260 H 0 Z`;
   };
-  return `<svg viewBox="-52 0 252 250" width="232" height="230" role="img" aria-label="Water purifier" class="${filling ? "filling" : ""}">
+  return `<svg class="art pur" viewBox="-52 0 252 250" role="img" aria-label="Water purifier" class="${filling ? "filling" : ""}">
     <defs>
       <clipPath id="pbody"><rect x="31" y="9" width="138" height="226" rx="15"/></clipPath>
       <linearGradient id="pw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb3be" stop-opacity=".75"/><stop offset="1" stop-color="#0d4249" stop-opacity=".95"/></linearGradient>
@@ -423,9 +446,9 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     </defs>
     <ellipse cx="100" cy="240" rx="70" ry="7" fill="#000" opacity="0.5"/>
     <g data-more="input_tds" aria-label="Incoming water">
-      <rect x="-50" y="96" width="64" height="30" rx="15" fill="#1d2024" stroke="#33383e"/>
-      <text x="-38" y="109" font-size="6" letter-spacing="1.2" fill="#9aa0a6">IN</text>
-      <text x="-38" y="120" font-size="11" fill="#f2f2f0">${esc(inTds)}<tspan font-size="6" fill="#9aa0a6"> ppm</tspan></text>
+      <rect x="-51" y="92" width="72" height="36" rx="18" fill="#1d2024" stroke="#33383e"/>
+      <text x="-39" y="106" font-size="7.5" letter-spacing="1" fill="#b4b9be">IN</text>
+      <text x="-39" y="120" font-size="14" fill="#f2f2f0">${esc(inTds)}<tspan font-size="7.5" fill="#b4b9be"> ppm</tspan></text>
       <rect x="-50" y="134" width="8" height="34" rx="2" fill="#26292d" stroke="#3a3f45"/>
       <rect x="-42" y="146" width="12" height="9" rx="2" fill="#6f757c"/>
       <rect x="-37" y="137" width="3" height="9" fill="#8d9298"/>
@@ -450,13 +473,13 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     <rect x="40" y="18" width="120" height="78" rx="9" fill="url(#pt)" stroke="#3a4046"/>
     <circle cx="100" cy="88" r="44" fill="url(#pr)" stroke="#5a6067" stroke-width="2"/>
     <circle cx="100" cy="88" r="38" fill="none" stroke="#2f3439"/>
-    <text x="100" y="74" text-anchor="middle" font-size="6.5" letter-spacing="1.5" fill="#9aa0a6">OUTPUT TDS</text>
-    <text x="100" y="99" text-anchor="middle" font-size="25" fill="#f2f2f0" font-weight="300">${esc(tds)}</text>
-    <text x="100" y="110" text-anchor="middle" font-size="6.5" fill="#9aa0a6">ppm</text>
+    <text x="100" y="74" text-anchor="middle" font-size="8" letter-spacing="1.2" fill="#b4b9be">OUTPUT TDS</text>
+    <text x="100" y="100" text-anchor="middle" font-size="27" fill="#f2f2f0" font-weight="300">${esc(tds)}</text>
+    <text x="100" y="112" text-anchor="middle" font-size="8" fill="#b4b9be">ppm</text>
     <rect x="95" y="132" width="10" height="20" rx="4" fill="#8d9298"/>
     <circle cx="100" cy="186" r="2" fill="#e7b54a"/>
     <path d="M58 214 H142" stroke="#2f3439" stroke-width="2" stroke-linecap="round"/>
-    <text x="100" y="228" text-anchor="middle" font-size="5.5" letter-spacing="1.5" fill="#6d737a">TAP TO OPEN</text>
+    <text x="100" y="228" text-anchor="middle" font-size="7" letter-spacing="1.2" fill="#9aa0a6">TAP TO OPEN</text>
     </g>`}
     <circle cx="31" cy="228" r="3.5" fill="#1d2024" stroke="#e7b54a" stroke-width="1.2"/>
   </svg>`;
@@ -552,7 +575,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
         ? lastDate.toLocaleTimeString(this._hass.locale?.language || undefined, { hour: "numeric", minute: "2-digit" })
         : "–";
     const faults = this.faultLine();
-    return `
+    return `<div class="ov">
       <div class="hero">
         <div class="side">Designed around your water</div>
         ${purifierSvg(
@@ -563,7 +586,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
           FILTERS.filter(([k]) => this.st(k)).map(([k, , short]) => [k, short, this.num(k)])
         )}
         ${model ? `<div class="model">${esc(model)}</div>` : ""}
-      </div>
+      </div><div class="ovbody">
       <div class="tiles">
         <div class="tile" data-more="input_tds"><div class="lbl">Incoming water</div>
           <div class="val">${esc(this.whole("input_tds"))}<small>ppm</small></div><div class="sub">Input TDS</div></div>
@@ -579,6 +602,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
       ${faults}
       <div class="foot"><div>${this.localSeen() ? "Local connection" : "Cloud connection"}<br>Last report ${esc(lastTxt)}</div>
         ${this.st("tank_level") ? `<div style="text-align:right">Tank<br><span class="gold">${esc(this.fmt("tank_level"))}</span></div>` : ""}</div>
+      </div></div>
       <div class="tagline">Local by nature</div>`;
   }
 
@@ -667,7 +691,7 @@ function fanSvg(on, speed) {
     `<path transform="rotate(${r} 100 100)" d="M100 100 C 96 70, 104 30, 122 22 C 134 18, 136 34, 128 52 C 120 72, 108 88, 100 100 Z" fill="${
       on ? "#3a3f45" : "#2a2d31"
     }" stroke="#50565d"/>`;
-  return `<svg viewBox="0 0 200 200" width="180" height="180" aria-hidden="true">
+  return `<svg class="art fan" viewBox="0 0 200 200" aria-hidden="true">
     <circle cx="100" cy="100" r="92" fill="#111315" stroke="#26292d"/>
     <g class="fanspin" style="--spin:${dur}">${blade(0)}${blade(120)}${blade(240)}</g>
     <circle cx="100" cy="100" r="20" fill="#1d2024" stroke="${on ? "#e7b54a" : "#50565d"}" stroke-width="2"/>
@@ -712,12 +736,12 @@ class AtombergFanCard extends AtombergBaseCard {
       .join("");
     const hasDir = (f?.attributes?.supported_features ?? 0) & 4;
     const model = device?.model_id || device?.model || "";
-    return `
+    return `<div class="ov">
       <div class="hero">
         <div class="side">Moves air, quietly</div>
         ${fanSvg(on, sleep ? 1 : speed)}
         ${model ? `<div class="model">${esc(model)}</div>` : ""}
-      </div>
+      </div><div class="ovbody">
       <div class="tiles">
         <div class="tile" data-fanpower="1"><div class="lbl">Fan</div><div class="val ${on ? "gold" : ""}">${on ? "On" : "Off"}</div><div class="sub">Tap to turn ${
           on ? "off" : "on"
@@ -734,7 +758,7 @@ class AtombergFanCard extends AtombergBaseCard {
             }" data-reverse="1" ${dis} aria-label="Reverse"></button></div>`
           : ""
       }
-      ${this.toggleRow("buzzer", "Buzzer")}`;
+      ${this.toggleRow("buzzer", "Buzzer")}</div></div>`;
   }
 
   light() {
@@ -826,16 +850,16 @@ class AtombergLockCard extends AtombergBaseCard {
     const stat = (k, label) =>
       this.st(k) ? `<div class="stat" data-more="${k}"><div class="lbl">${esc(label)}</div><div class="val">${esc(this.fmt(k))}</div></div>` : "";
     const armed = this._armed === "guest_pin";
-    return `${head}
+    return `${head}<div class="ov">
       <div class="hero" style="padding:24px 0 10px">
-        <svg viewBox="0 0 140 140" width="150" height="150" aria-hidden="true">
+        <svg class="art lock" viewBox="0 0 140 140" aria-hidden="true">
           <circle cx="70" cy="70" r="${r}" fill="none" stroke="#26292d" stroke-width="8"/>
           <circle cx="70" cy="70" r="${r}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"
             stroke-dasharray="${((c * pct) / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 70 70)"/>
           <text x="70" y="72" text-anchor="middle" font-size="28" font-weight="300" fill="#f2f2f0">${batt === undefined ? "–" : Math.round(batt)}</text>
-          <text x="70" y="90" text-anchor="middle" font-size="9" letter-spacing="2" fill="#9aa0a6">BATTERY %</text>
+          <text x="70" y="90" text-anchor="middle" font-size="10" letter-spacing="1.5" fill="#b4b9be">BATTERY %</text>
         </svg>
-      </div>
+      </div><div class="ovbody">
       <div class="stats">${stat("unlocks", "Unlocks")}${stat("battery_reported", "Battery reported")}${flag("auto_lock", "Auto-lock")}${flag(
       "passage_mode",
       "Passage mode"
@@ -846,7 +870,7 @@ class AtombergLockCard extends AtombergBaseCard {
           <button class="btn ${armed ? "warn" : ""}" data-press="guest_pin" ${this.has("guest_pin") ? "" : "disabled"}>
             <ha-icon icon="mdi:key-plus"></ha-icon>${armed ? "Tap again to create" : "Create PIN"}</button></div>`
           : ""
-      }`;
+      }</div></div>`;
   }
 }
 
