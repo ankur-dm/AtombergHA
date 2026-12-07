@@ -1,6 +1,10 @@
 {
   "domain": "atomberg_home",
   "name": "Atomberg Home",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
   "codeowners": [
     "@ankur-dm"
   ],

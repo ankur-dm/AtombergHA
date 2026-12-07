@@ -772,3 +772,32 @@ async def test_filter_replaced_needs_a_local_status(
     assert hass.states.get(button).state == "unavailable"
     with pytest.raises(HomeAssistantError):
         await entry.runtime_data.async_filter_replaced(DEV, "pump")
+
+
+async def test_dashboard_cards_registered(hass: HomeAssistant) -> None:
+    """The bundled cards file is served and added to every dashboard."""
+    from unittest.mock import AsyncMock, MagicMock  # noqa: PLC0415
+
+    from custom_components.atomberg_home import (  # noqa: PLC0415
+        CARDS_FILE,
+        CARDS_URL,
+        _async_register_cards,
+    )
+
+    assert CARDS_FILE.is_file()
+    hass.http = MagicMock(async_register_static_paths=AsyncMock())
+    hass.config.components.add("frontend")
+    with patch(
+        "homeassistant.components.frontend.add_extra_js_url"
+    ) as add_js:
+        await _async_register_cards(hass)
+    paths = hass.http.async_register_static_paths.call_args[0][0]
+    assert paths[0].url_path == CARDS_URL
+    assert add_js.call_args[0][1].startswith(f"{CARDS_URL}?v=")
+
+
+async def test_dashboard_cards_skipped_without_frontend(hass: HomeAssistant) -> None:
+    from custom_components.atomberg_home import _async_register_cards  # noqa: PLC0415
+
+    hass.http = None
+    await _async_register_cards(hass)  # no error
