@@ -3,8 +3,8 @@
 
 Uses the same api.py as the integration. Requires only `aiohttp`.
 
-Credentials: set ATOMBERG_API_KEY and ATOMBERG_REFRESH_TOKEN in the environment,
-or you'll be prompted (input hidden). The access token is cached in
+Credentials: ATOMBERG_API_KEY / ATOMBERG_REFRESH_TOKEN env vars, else the file
+~/.atomberg_credentials.json saved by the web UI, else a hidden prompt. The access token is cached in
 ~/.atomberg_token.json (mode 600) for 23 h so repeat runs don't spend quota.
 
 Every API call uses 1 of your 100/day quota (failed calls too). Each command
@@ -63,13 +63,43 @@ def load_token() -> AccessToken | None:
 def save_token(tok: AccessToken | None) -> None:
     if not tok:
         return
+    TOKEN_CACHE.touch(mode=0o600, exist_ok=True)
     TOKEN_CACHE.write_text(json.dumps({"token": tok.token, "at": tok.fetched_at.isoformat()}))
     TOKEN_CACHE.chmod(0o600)
 
 
+CRED_FILE = Path.home() / ".atomberg_credentials.json"
+
+
+def saved_creds() -> tuple[str, str] | None:
+    """Env vars win; otherwise the file the web UI saves (mode 600)."""
+    key, ref = os.environ.get("ATOMBERG_API_KEY"), os.environ.get("ATOMBERG_REFRESH_TOKEN")
+    if key and ref:
+        return key.strip(), ref.strip()
+    try:
+        d = json.loads(CRED_FILE.read_text())
+        return d["api_key"], d["refresh_token"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save_creds(key: str, ref: str) -> None:
+    CRED_FILE.touch(mode=0o600, exist_ok=True)
+    CRED_FILE.chmod(0o600)
+    CRED_FILE.write_text(json.dumps({"api_key": key, "refresh_token": ref}))
+
+
+def forget_creds() -> None:
+    for f in (CRED_FILE, TOKEN_CACHE):
+        f.unlink(missing_ok=True)
+
+
 def creds() -> tuple[str, str]:
-    key = os.environ.get("ATOMBERG_API_KEY") or getpass.getpass("API key: ")
-    ref = os.environ.get("ATOMBERG_REFRESH_TOKEN") or getpass.getpass("Refresh token: ")
+    c = saved_creds()
+    if c:
+        return c
+    key = getpass.getpass("API key: ")
+    ref = getpass.getpass("Refresh token: ")
     return key.strip(), ref.strip()
 
 

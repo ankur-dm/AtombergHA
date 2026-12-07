@@ -3,10 +3,11 @@
 
     python scripts/atomberg_ui.py          # then open http://127.0.0.1:8765
 
-Credentials come from ATOMBERG_API_KEY / ATOMBERG_REFRESH_TOKEN or a hidden
-prompt in the terminal. They stay in this process and are never sent to the
-browser. The server listens on 127.0.0.1 only. The access token is cached in
-~/.atomberg_token.json (shared with atomberg_cli.py).
+The server starts without credentials. Enter the API key and refresh token on
+the page; they are checked (1 API call) and saved to
+~/.atomberg_credentials.json (mode 600, shared with atomberg_cli.py), and are
+never sent back to the browser. ATOMBERG_API_KEY / ATOMBERG_REFRESH_TOKEN env
+vars override the file. The server listens on 127.0.0.1 only.
 
 The page polls nothing on its own: every API call happens when you click, and
 the header shows how many calls this session used (quota: 100/day).
@@ -30,7 +31,16 @@ sys.path.insert(0, str(HERE.parent / "custom_components" / "atomberg_intellon"))
 import sleep_window  # noqa: E402
 from aiohttp import ClientSession, web  # noqa: E402
 from api import AtombergError  # noqa: E402
-from atomberg_cli import CountingApi, creds, load_token, local_tz, save_token  # noqa: E402
+from atomberg_cli import (  # noqa: E402
+    CRED_FILE,
+    CountingApi,
+    forget_creds,
+    load_token,
+    local_tz,
+    save_creds,
+    save_token,
+    saved_creds,
+)
 from const import API_BASE, FALLBACK_MODES, MODES, TDS_THRESHOLD_MAX, TDS_THRESHOLD_MIN  # noqa: E402
 
 ALLOWED = {
@@ -46,7 +56,8 @@ PAGE = (HERE / "atomberg_ui.html").read_text()
 
 
 class State:
-    api: CountingApi
+    api: CountingApi | None = None
+    session: ClientSession
     devices: list[dict[str, Any]] | None = None
     analytics: dict[str, Any] = {}
     analytics_at: float = 0
@@ -74,6 +85,46 @@ def _err(err: AtombergError) -> web.Response:
     )
 
 
+def _make_api(key: str, ref: str, token=None) -> CountingApi:
+    return CountingApi(
+        S.session, key, ref, token=token, base_url=os.environ.get("ATOMBERG_BASE", API_BASE)
+    )
+
+
+@web.middleware
+async def need_creds(req: web.Request, handler):
+    if req.path in ("/api/devices", "/api/state", "/api/command") and S.api is None:
+        return web.json_response(
+            {"error": "Enter your API key and refresh token first."}, status=409
+        )
+    return await handler(req)
+
+
+async def set_credentials(req: web.Request) -> web.Response:
+    body = await req.json()
+    key = str(body.get("api_key") or "").strip()
+    ref = str(body.get("refresh_token") or "").strip()
+    if not key or not ref:
+        return web.json_response({"error": "Both values are required."}, status=400)
+    api = _make_api(key, ref)
+    try:
+        await api.async_get_access_token(force=True)
+    except AtombergError as err:
+        return _err(err)
+    save_creds(key, ref)
+    save_token(api.token)
+    S.api, S.devices = api, None
+    _log(f"credentials checked and saved to {CRED_FILE}")
+    return web.json_response({"ok": True, "calls": CountingApi.calls})
+
+
+async def forget(_: web.Request) -> web.Response:
+    forget_creds()
+    S.api, S.devices = None, None
+    _log("credentials and cached token deleted")
+    return web.json_response({"ok": True})
+
+
 async def index(_: web.Request) -> web.Response:
     return web.Response(text=PAGE, content_type="text/html")
 
@@ -87,6 +138,9 @@ async def meta(_: web.Request) -> web.Response:
             "tds_max": TDS_THRESHOLD_MAX,
             "calls": CountingApi.calls,
             "log": S.log,
+            "configured": S.api is not None,
+            "env_override": bool(os.environ.get("ATOMBERG_API_KEY")),
+            "cred_file": str(CRED_FILE),
         }
     )
 
@@ -147,20 +201,18 @@ async def command(req: web.Request) -> web.Response:
 
 
 async def amain(port: int) -> None:
-    key, ref = creds()
     async with ClientSession() as session:
-        S.api = CountingApi(
-            session,
-            key,
-            ref,
-            token=load_token(),
-            base_url=os.environ.get("ATOMBERG_BASE", API_BASE),
-        )
-        app = web.Application()
+        S.session = session
+        c = saved_creds()
+        if c:
+            S.api = _make_api(*c, token=load_token())
+        app = web.Application(middlewares=[need_creds])
         app.add_routes(
             [
                 web.get("/", index),
                 web.get("/api/meta", meta),
+                web.post("/api/credentials", set_credentials),
+                web.post("/api/forget", forget),
                 web.get("/api/devices", devices),
                 web.get("/api/state", state),
                 web.post("/api/command", command),
@@ -170,6 +222,7 @@ async def amain(port: int) -> None:
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", port).start()
         print(f"Atomberg tester UI: http://127.0.0.1:{port}  (Ctrl+C to stop)")
+        print("Credentials:", "loaded" if S.api else "not set, enter them on the page")
         try:
             await asyncio.Event().wait()
         finally:

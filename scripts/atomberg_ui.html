@@ -56,12 +56,26 @@
 <header>
   <h1>Atomberg Intellon tester</h1>
   <span class="quota">API calls this session: <b id="calls">0</b> / 100 daily</span>
+  <button id="btnKeys">Keys</button>
   <button id="btnDevices">Load devices</button>
   <button id="btnState" class="primary">Refresh state</button>
   <button id="btnAll">State + usage</button>
 </header>
 <main>
-  <div id="devices"><div class="card empty">Click <b>Load devices</b>, then <b>Refresh state</b>. Every click uses API quota.</div></div>
+  <section class="card" id="setup" hidden>
+    <h2>Connect your Atomberg account</h2>
+    <div class="sub">In the Atomberg Home app, turn on <b>Developer Mode</b> and copy the API key and refresh token.
+      They are checked with one API call and saved only on this Mac in <code id="credFile">~/.atomberg_credentials.json</code> (readable only by you).</div>
+    <form id="credForm">
+      <div class="row"><label for="k">API key</label><input id="k" type="password" autocomplete="off" required style="flex:1;min-width:260px"></div>
+      <div class="row"><label for="r">Refresh token</label><input id="r" type="password" autocomplete="off" required style="flex:1;min-width:260px"></div>
+      <div class="row"><label></label><button class="primary" type="submit">Check and save</button>
+        <button type="button" id="btnForget">Delete saved keys</button>
+        <button type="button" id="btnCancel">Cancel</button></div>
+      <div class="sub" id="envNote" hidden>Note: ATOMBERG_API_KEY is set in the environment and overrides saved keys after a restart.</div>
+    </form>
+  </section>
+  <div id="devices"><div class="card empty">Click <b>Refresh state</b> to load your purifier. Every click uses API quota.</div></div>
   <div class="card">
     <h3>Activity</h3>
     <pre id="log">–</pre>
@@ -89,9 +103,20 @@ async function call(url, opts) {
   finally { document.querySelectorAll("button").forEach(b => b.disabled = false); refreshMeta(); }
 }
 
+function showSetup(show) {
+  $("#setup").hidden = !show;
+  ["#btnDevices", "#btnState", "#btnAll"].forEach(id => $(id).hidden = !META.configured);
+  $("#btnCancel").hidden = !META.configured;
+  $("#btnForget").hidden = !META.configured;
+  $("#devices").hidden = !META.configured;
+}
+
 async function refreshMeta() {
   const m = await (await fetch("/api/meta")).json();
+  const first = META.configured === undefined;
   META = m; $("#calls").textContent = m.calls;
+  $("#credFile").textContent = m.cred_file; $("#envNote").hidden = !m.env_override;
+  if (first) showSetup(!m.configured); else ["#btnDevices", "#btnState", "#btnAll"].forEach(id => $(id).hidden = !m.configured);
   $("#log").textContent = m.log.length ? m.log.slice().reverse().join("\n") : "–";
 }
 
@@ -175,9 +200,24 @@ async function loadState(analytics) {
   const j = await call("/api/state" + (analytics ? "?analytics=1" : ""));
   STATES = Object.fromEntries(j.states.map(s => [s.device_id, s])); render();
 }
-$("#btnDevices").onclick = loadDevices;
-$("#btnState").onclick = () => loadState(false);
-$("#btnAll").onclick = () => loadState(true);
+$("#credForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await call("/api/credentials", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({api_key: $("#k").value, refresh_token: $("#r").value}) });
+  } catch { return; }
+  $("#k").value = $("#r").value = ""; await refreshMeta(); showSetup(false);
+  toast("Keys saved. Loading your purifier…"); await loadState(false);
+};
+$("#btnKeys").onclick = () => showSetup($("#setup").hidden);
+$("#btnCancel").onclick = () => showSetup(false);
+$("#btnForget").onclick = async () => {
+  await call("/api/forget", { method: "POST" }); DEVICES = []; STATES = {};
+  $("#devices").innerHTML = ""; await refreshMeta(); showSetup(true); toast("Saved keys deleted.");
+};
+$("#btnDevices").onclick = () => loadDevices().catch(() => {});
+$("#btnState").onclick = () => loadState(false).catch(() => {});
+$("#btnAll").onclick = () => loadState(true).catch(() => {});
 refreshMeta();
 </script>
 </body>
