@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone tester for the Atomberg Intellon API client (no Home Assistant needed).
+"""Standalone tester for the Atomberg Home API client: fans, purifiers, locks (no HA needed).
 
 Uses the same api.py as the integration. Requires only `aiohttp`.
 
@@ -14,10 +14,14 @@ Examples:
   python scripts/atomberg_cli.py devices
   python scripts/atomberg_cli.py summary
   python scripts/atomberg_cli.py state --raw
-  python scripts/atomberg_cli.py set mode tastetune_75_125
+  python scripts/atomberg_cli.py set mode tastetune_75_125          # purifier
   python scripts/atomberg_cli.py set tds 200 --dry-run
   python scripts/atomberg_cli.py set sleep on 23:00 06:00
-  python scripts/atomberg_cli.py set sleep off
+  python scripts/atomberg_cli.py set speed 3 --device <fan id>      # fan
+  python scripts/atomberg_cli.py set color warm --device <fan id>
+  python scripts/atomberg_cli.py pin --device <lock id>             # guest PIN
+  python scripts/atomberg_cli.py listen --seconds 60                # local UDP, no quota
+  python scripts/atomberg_cli.py skip-flow-check off --device <id>  # purifier, local only
 """
 
 from __future__ import annotations
@@ -33,15 +37,25 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "custom_components" / "atomberg_intellon"))
+sys.path.insert(0, str(HERE.parent / "custom_components" / "atomberg_home"))
 
 import aiohttp  # noqa: E402
 import sleep_window  # noqa: E402
 from api import AccessToken, AtombergApi, AtombergError  # noqa: E402
-from const import API_BASE, FALLBACK_MODES, MODES, TDS_THRESHOLD_MAX, TDS_THRESHOLD_MIN  # noqa: E402
+from const import (  # noqa: E402
+    API_BASE,
+    FALLBACK_MODES,
+    FAN_TIMER_OPTIONS,
+    MODES,
+    SUPPORTED_TYPES,
+    TDS_THRESHOLD_MAX,
+    TDS_THRESHOLD_MIN,
+)
 
 TOKEN_CACHE = Path.home() / ".atomberg_token.json"
 PURIFIER = "water_purifier"
+FAN = "fan"
+LOCK = "lock"
 
 
 class CountingApi(AtombergApi):
@@ -121,20 +135,8 @@ def fmt_faults(obj: Any) -> str:
     )
 
 
-def summarize(dev: dict, st: dict, an: dict) -> None:
+def summarize_purifier(st: dict, an: dict) -> None:
     tz = local_tz()
-    print(
-        f"\n== {dev.get('name')}  [{dev.get('model')} {dev.get('series')}]  id={dev['device_id']}"
-    )
-    if not st:
-        print("  (no state returned)")
-        return
-    ts = st.get("ts_epoch_seconds")
-    print(f"  online           : {st.get('is_online')}")
-    if ts:
-        print(
-            f"  last report      : {datetime.fromtimestamp(ts).astimezone():%Y-%m-%d %H:%M:%S %Z}"
-        )
     print(f"  mode             : {MODES.get(st.get('mode'), st.get('mode'))}")
     print(f"  fallback mode    : {MODES.get(st.get('fallback_mode'), st.get('fallback_mode'))}")
     print(f"  input TDS        : {st.get('input_tds')} ppm")
@@ -177,6 +179,60 @@ def summarize(dev: dict, st: dict, an: dict) -> None:
         print(f"  other fields     : {json.dumps(extra)}")
 
 
+def summarize_fan(st: dict, an: dict) -> None:
+    print(f"  power            : {'on' if st.get('power') else 'off'}")
+    print(f"  speed            : {st.get('last_recorded_speed')} / 6")
+    print(f"  sleep mode       : {st.get('sleep_mode')}")
+    print(f"  light            : {'on' if st.get('led') else 'off'}", end="")
+    if "last_recorded_brightness" in st:
+        print(f"  brightness {st.get('last_recorded_brightness')}%", end="")
+    if "last_recorded_color" in st:
+        print(f"  colour {st.get('last_recorded_color')}", end="")
+    print()
+    if st.get("timer_hours"):
+        left = st["timer_hours"] * 60 - (st.get("timer_time_elapsed_mins") or 0)
+        print(f"  timer            : {st['timer_hours']} h ({left} min left)")
+    else:
+        print("  timer            : off")
+    for k in ("rev_mode", "buzzer_status"):
+        if k in st:
+            print(f"  {k:<17}: {st[k]}")
+    if an:
+        print(f"  energy           : {an.get('power_consumption')} kWh")
+        print(f"  runtime          : {an.get('runtime')} h")
+
+
+def summarize_lock(st: dict, an: dict) -> None:
+    print(f"  battery          : {st.get('battery')} %")
+    lbt = st.get("last_battery_time")
+    if lbt:
+        print(f"  battery reported : {datetime.fromtimestamp(lbt).astimezone():%Y-%m-%d %H:%M}")
+    for k in ("n_unlocks", "esp_fw_version"):
+        if k in st:
+            print(f"  {k:<17}: {st[k]}")
+    if st.get("settings"):
+        print(f"  settings         : {json.dumps(st['settings'])}")
+
+
+def summarize(dev: dict, st: dict, an: dict) -> None:
+    print(
+        f"\n== {dev.get('name')}  [{dev.get('device_type')}: {dev.get('model')} "
+        f"{dev.get('series')}]  id={dev['device_id']}"
+    )
+    if not st:
+        print("  (no state returned)")
+        return
+    print(f"  online           : {st.get('is_online')}")
+    ts = st.get("ts_epoch_seconds")
+    if ts:
+        print(
+            f"  last report      : {datetime.fromtimestamp(ts).astimezone():%Y-%m-%d %H:%M:%S %Z}"
+        )
+    {PURIFIER: summarize_purifier, FAN: summarize_fan, LOCK: summarize_lock}.get(
+        dev.get("device_type"), lambda s, a: print("  " + json.dumps(s))
+    )(st, an)
+
+
 def parse_mode(value: str, table: dict[int, str]) -> int:
     if value.isdigit() and int(value) in table:
         return int(value)
@@ -186,32 +242,164 @@ def parse_mode(value: str, table: dict[int, str]) -> int:
     raise SystemExit(f"Unknown mode {value!r}. Use one of: {', '.join(table.values())}")
 
 
-def build_command(args: argparse.Namespace) -> dict[str, Any]:
-    what = args.what
-    v = args.values
-    if what == "mode":
-        return {"mode": parse_mode(v[0], MODES)}
-    if what == "fallback":
-        return {"fallback_mode": parse_mode(v[0], FALLBACK_MODES)}
-    if what == "tds":
-        n = int(v[0])
-        if not TDS_THRESHOLD_MIN <= n <= TDS_THRESHOLD_MAX:
-            raise SystemExit(f"TDS threshold must be {TDS_THRESHOLD_MIN}-{TDS_THRESHOLD_MAX}")
-        return {"tds_threshold": n}
-    if what == "idle-sleep":
-        return {"idle_sleep": 1 if v[0] in ("on", "1", "true") else 0}
-    if what == "sleep":
-        if v[0] in ("off", "0"):
-            return {"sleep_mode": 0}
-        if len(v) != 3:
-            raise SystemExit("Usage: set sleep on HH:MM HH:MM   (local time)")
-        tz = local_tz()
-        return {
-            "sleep_mode": 1,
-            "start_utc": sleep_window.to_api(time.fromisoformat(v[1]), tz),
-            "stop_utc": sleep_window.to_api(time.fromisoformat(v[2]), tz),
-        }
-    raise SystemExit(f"Unknown setting {what}")
+def _onoff(v: str) -> bool:
+    if v.lower() in ("on", "1", "true", "yes"):
+        return True
+    if v.lower() in ("off", "0", "false", "no"):
+        return False
+    raise SystemExit(f"Expected on/off, got {v!r}")
+
+
+def _int_in(v: str, lo: int, hi: int, name: str) -> int:
+    try:
+        n = int(v)
+    except ValueError:
+        raise SystemExit(f"{name} must be a number") from None
+    if not lo <= n <= hi:
+        raise SystemExit(f"{name} must be {lo}-{hi}")
+    return n
+
+
+# setting -> (device type, builder)
+def _purifier_sleep(v: list[str]) -> dict[str, Any]:
+    if v[0] in ("off", "0"):
+        return {"sleep_mode": 0}
+    if len(v) != 3:
+        raise SystemExit("Usage: set sleep on HH:MM HH:MM   (local time)")
+    tz = local_tz()
+    return {
+        "sleep_mode": 1,
+        "start_utc": sleep_window.to_api(time.fromisoformat(v[1]), tz),
+        "stop_utc": sleep_window.to_api(time.fromisoformat(v[2]), tz),
+    }
+
+
+def _fan_timer(v: list[str]) -> dict[str, Any]:
+    names = {name: idx for idx, name in FAN_TIMER_OPTIONS.items()}
+    if v[0] in names:
+        return {"timer": names[v[0]]}
+    return {"timer": _int_in(v[0], 0, 4, "timer (0=off,1=1h,2=2h,3=3h,4=6h)")}
+
+
+SETTINGS: dict[str, tuple[str, Any]] = {
+    # purifier
+    "mode": (PURIFIER, lambda v: {"mode": parse_mode(v[0], MODES)}),
+    "fallback": (PURIFIER, lambda v: {"fallback_mode": parse_mode(v[0], FALLBACK_MODES)}),
+    "tds": (
+        PURIFIER,
+        lambda v: {"tds_threshold": _int_in(v[0], TDS_THRESHOLD_MIN, TDS_THRESHOLD_MAX, "TDS")},
+    ),
+    "idle-sleep": (PURIFIER, lambda v: {"idle_sleep": int(_onoff(v[0]))}),
+    "sleep": (PURIFIER, _purifier_sleep),
+    # fan
+    "power": (FAN, lambda v: {"power": _onoff(v[0])}),
+    "speed": (FAN, lambda v: {"power": True, "speed": _int_in(v[0], 1, 6, "speed")}),
+    "fan-sleep": (FAN, lambda v: {"sleep": _onoff(v[0])}),
+    "timer": (FAN, _fan_timer),
+    "light": (FAN, lambda v: {"led": _onoff(v[0])}),
+    "brightness": (FAN, lambda v: {"brightness": _int_in(v[0], 10, 100, "brightness")}),
+    "color": (
+        FAN,
+        lambda v: (
+            {"light_mode": v[0]}
+            if v[0] in ("warm", "cool", "daylight")
+            else (_ for _ in ()).throw(SystemExit("color: warm, cool or daylight"))
+        ),
+    ),
+    "reverse": (FAN, lambda v: {"rev_mode": _onoff(v[0])}),
+    "buzzer": (FAN, lambda v: {"buzzer_status": _onoff(v[0])}),
+}
+
+
+def build_command(args: argparse.Namespace) -> tuple[str, dict[str, Any]]:
+    dtype, fn = SETTINGS[args.what]
+    return dtype, fn(args.values)
+
+
+async def pick_device(api: AtombergApi, device: str | None, dtype: str) -> str:
+    if device:
+        return device
+    devs = [d for d in await api.async_get_devices() if d.get("device_type") == dtype]
+    if len(devs) != 1:
+        names = ", ".join(f"{d.get('name')}={d['device_id']}" for d in devs) or "none"
+        raise SystemExit(f"Found {len(devs)} {dtype} devices ({names}); pass --device")
+    return devs[0]["device_id"]
+
+
+async def listen(seconds: int) -> int:
+    """Print local UDP beacons and decoded fan states on port 5625 (no API calls)."""
+    import local  # noqa: PLC0415
+
+    seen: dict[str, str] = {}
+
+    def on_state(dev: str, st: dict) -> None:
+        print(f"{datetime.now():%H:%M:%S} STATE  {dev}: {json.dumps(st)}")
+
+    lf = local.LocalDevices(on_state)
+    orig = lf.handle
+
+    def handle(data: bytes, ip: str) -> None:
+        parsed = local.parse_packet(data)
+        if parsed and parsed[0] == "beacon":
+            mac = parsed[1]["mac"]
+            if seen.get(mac) != ip:
+                print(
+                    f"{datetime.now():%H:%M:%S} BEACON {mac} series={parsed[1]['series']} ip={ip}"
+                )
+                seen[mac] = ip
+        elif not parsed:
+            print(f"{datetime.now():%H:%M:%S} OTHER  from {ip}: {data[:200]!r}")
+        orig(data, ip)
+
+    lf.handle = handle  # type: ignore[method-assign]
+    await lf.start()
+    print(f"Listening on UDP 5625 for {seconds}s (Ctrl+C to stop)...")
+    try:
+        await asyncio.sleep(seconds)
+    finally:
+        lf.stop()
+    print(f"\nDevices seen: {seen or 'none'}")
+    return 0
+
+
+async def skip_flow_check(device: str, value: bool, timeout: float = 10.0) -> int:
+    """Set the purifier's "skip flow check" over the LAN and wait for confirmation."""
+    import local  # noqa: PLC0415
+
+    device = device.lower()
+    confirmed = asyncio.Event()
+    latest: dict = {}
+
+    def on_state(dev: str, st: dict) -> None:
+        if dev == device and "bypass_water_check" in st:
+            latest.update(st)
+            if st["bypass_water_check"] is value:
+                confirmed.set()
+
+    ld = local.LocalDevices(on_state, purifiers={device})
+    await ld.start()
+    try:
+        for _ in range(int(timeout * 2)):
+            if ld.ip_for(device):
+                break
+            await asyncio.sleep(0.5)
+        else:
+            print(f"Purifier {device} not heard on UDP 5625 within {timeout:.0f}s.")
+            return 1
+        print(f"Purifier at {ld.ip_for(device)}; sending bypass_water_check={value}")
+        for attempt in (1, 2):
+            ld.send(device, {"bypass_water_check": value})
+            try:
+                await asyncio.wait_for(confirmed.wait(), timeout / 2)
+                print(f"Confirmed: skip flow check is {'ON' if value else 'OFF'}")
+                return 0
+            except TimeoutError:
+                if attempt == 1:
+                    print("No confirmation yet, resending once...")
+        print(f"Not confirmed. Last value seen: {latest.get('bypass_water_check', 'none')}")
+        return 1
+    finally:
+        ld.stop()
 
 
 async def main() -> int:
@@ -220,23 +408,40 @@ async def main() -> int:
     )
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("token", help="fetch/verify access token (1 call if not cached)")
-    sub.add_parser("devices", help="list devices and their supported commands")
+    sub.add_parser("devices", help="list devices and their supported commands (1 call)")
     s = sub.add_parser("state", help="raw state for all devices (1 call)")
     s.add_argument("--raw", action="store_true")
     sub.add_parser("analytics", help="usage stats (1 call)")
     sub.add_parser("summary", help="devices + state + analytics, decoded (3 calls)")
-    st = sub.add_parser("set", help="send a command to the purifier (1 call, +1 for device list)")
-    st.add_argument("what", choices=["mode", "fallback", "tds", "idle-sleep", "sleep"])
+    st = sub.add_parser("set", help="send a command (1 call, +1 to look up the device)")
+    st.add_argument("what", choices=list(SETTINGS))
     st.add_argument("values", nargs="+")
-    st.add_argument("--device", help="device_id (default: the only purifier)")
+    st.add_argument("--device", help="device_id (default: the only device of that type)")
     st.add_argument("--dry-run", action="store_true", help="print the payload, send nothing")
+    pn = sub.add_parser("pin", help="create a lock guest PIN (1 call, +1 to look up the lock)")
+    pn.add_argument("--device", help="lock device_id (default: the only lock)")
+    pn.add_argument("--hours", type=float, default=1.0, help="window for Azhero/SL1 (default 1)")
+    ls = sub.add_parser(
+        "listen", help="watch local UDP 5625 for fan/purifier beacons and state (no quota)"
+    )
+    ls.add_argument("--seconds", type=int, default=60)
+    sf = sub.add_parser(
+        "skip-flow-check", help="purifier skip flow check over the LAN (no quota, no cloud)"
+    )
+    sf.add_argument("value", choices=["on", "off"])
+    sf.add_argument("--device", required=True, help="purifier device_id (see `devices`)")
     args = p.parse_args()
+
+    if args.cmd == "listen":
+        return await listen(args.seconds)
+    if args.cmd == "skip-flow-check":
+        return await skip_flow_check(args.device, args.value == "on")
 
     if args.cmd == "set":
         # Validate before any API call: failed calls still use quota.
-        cmd = build_command(args)
+        dtype, cmd = build_command(args)
         if args.dry_run:
-            print(json.dumps({"device_id": args.device or "<purifier>", "command": cmd}))
+            print(json.dumps({"device_id": args.device or f"<{dtype}>", "command": cmd}))
             return 0
 
     key, ref = creds()
@@ -251,7 +456,7 @@ async def main() -> int:
         try:
             if args.cmd == "token":
                 await api.async_get_access_token()
-                print("Access token OK, valid until", (api.token.fetched_at.astimezone()))
+                print("Access token OK, fetched", api.token.fetched_at.astimezone())
             elif args.cmd == "devices":
                 print(json.dumps(await api.async_get_devices(), indent=2))
             elif args.cmd == "state":
@@ -260,10 +465,12 @@ async def main() -> int:
                 print(json.dumps(await api.async_get_analytics("all"), indent=2))
             elif args.cmd == "summary":
                 devs = [
-                    d for d in await api.async_get_devices() if d.get("device_type") == PURIFIER
+                    d
+                    for d in await api.async_get_devices()
+                    if d.get("device_type") in SUPPORTED_TYPES
                 ]
                 if not devs:
-                    print("No water purifier on this account.")
+                    print("No supported devices on this account.")
                     return 1
                 states = {s["device_id"]: s for s in await api.async_get_state("all")}
                 try:
@@ -274,17 +481,28 @@ async def main() -> int:
                 for d in devs:
                     summarize(d, states.get(d["device_id"], {}), an.get(d["device_id"], {}))
             elif args.cmd == "set":
-                dev_id = args.device
-                if not dev_id:
-                    devs = [
-                        d for d in await api.async_get_devices() if d.get("device_type") == PURIFIER
-                    ]
-                    if len(devs) != 1:
-                        raise SystemExit(f"Found {len(devs)} purifiers; pass --device")
-                    dev_id = devs[0]["device_id"]
+                dev_id = await pick_device(api, args.device, dtype)
                 print("sending", cmd, "to", dev_id)
                 print("result:", await api.async_send_command(dev_id, cmd))
                 print("Accepted = sent to the device. Run `summary` in a minute to confirm.")
+            elif args.cmd == "pin":
+                devs = await api.async_get_devices()
+                locks = [d for d in devs if d.get("device_type") == LOCK]
+                lock = next((d for d in locks if d["device_id"] == args.device), None)
+                if not lock:
+                    if args.device or len(locks) != 1:
+                        raise SystemExit(f"Found {len(locks)} locks; pass --device")
+                    lock = locks[0]
+                start = end = None
+                if lock.get("series") != "G1":
+                    start = int(datetime.now().timestamp())
+                    end = start + int(args.hours * 3600)
+                data = await api.async_get_lock_pin(lock["device_id"], start, end)
+                otp = data.get("otp")
+                until = data.get("validEndTime")
+                print(f"Guest PIN for {lock.get('name')}: {otp or data}")
+                if isinstance(until, (int, float)):
+                    print(f"Valid until {datetime.fromtimestamp(until):%Y-%m-%d %H:%M}")
         except AtombergError as err:
             print(f"ERROR ({type(err).__name__}, HTTP {err.status}): {err}", file=sys.stderr)
             return 2
@@ -295,4 +513,7 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    try:
+        sys.exit(asyncio.run(main()))
+    except KeyboardInterrupt:
+        pass

@@ -18,7 +18,7 @@ def to_api(local: time, tz: tzinfo, today: date | None = None) -> int:
     return int(dt.timestamp()) % DAY
 
 
-def from_api(value: int | float | None, tz: tzinfo, today: date | None = None) -> time | None:
+def from_api(value: float | None, tz: tzinfo, today: date | None = None) -> time | None:
     """API value -> local time of day."""
     if not isinstance(value, (int, float)):
         return None

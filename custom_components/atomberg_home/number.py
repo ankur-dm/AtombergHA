@@ -7,7 +7,7 @@ from homeassistant.const import CONCENTRATION_PARTS_PER_MILLION, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import TDS_THRESHOLD_MAX, TDS_THRESHOLD_MIN
+from .const import DEVICE_TYPE_PURIFIER, TDS_THRESHOLD_MAX, TDS_THRESHOLD_MIN
 from .coordinator import AtombergConfigEntry
 from .entity import AtombergEntity
 
@@ -18,7 +18,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(AtombergTdsThreshold(coordinator, dev_id) for dev_id in coordinator.devices)
+    async_add_entities(
+        AtombergTdsThreshold(coordinator, dev_id)
+        for dev_id in coordinator.of_type(DEVICE_TYPE_PURIFIER)
+    )
 
 
 class AtombergTdsThreshold(AtombergEntity, NumberEntity):

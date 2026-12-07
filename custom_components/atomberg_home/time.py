@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import sleep_window
-from .const import DEFAULT_SLEEP_START, DEFAULT_SLEEP_STOP
+from .const import DEFAULT_SLEEP_START, DEFAULT_SLEEP_STOP, DEVICE_TYPE_PURIFIER
 from .coordinator import AtombergConfigEntry
 from .entity import AtombergEntity
 
@@ -23,9 +23,13 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     entities: list[TimeEntity] = []
-    for dev_id in coordinator.devices:
-        entities.append(AtombergSleepTime(coordinator, dev_id, "start_utc", "sleep_start"))
-        entities.append(AtombergSleepTime(coordinator, dev_id, "stop_utc", "sleep_stop"))
+    for dev_id in coordinator.of_type(DEVICE_TYPE_PURIFIER):
+        entities.append(
+            AtombergSleepTime(coordinator, dev_id, "start_utc", "sleep_start")
+        )
+        entities.append(
+            AtombergSleepTime(coordinator, dev_id, "stop_utc", "sleep_stop")
+        )
     async_add_entities(entities)
 
 

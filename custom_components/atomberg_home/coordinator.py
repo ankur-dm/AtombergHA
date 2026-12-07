@@ -1,0 +1,311 @@
+"""Data coordinator for Atomberg Home devices (fans, purifiers, locks)."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .api import (
+    AccessToken,
+    AtombergApi,
+    AtombergAuthError,
+    AtombergDeviceOffline,
+    AtombergError,
+    AtombergQuotaError,
+)
+from .const import (
+    CONF_ANALYTICS_INTERVAL,
+    CONF_LOCAL_UDP,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_ANALYTICS_INTERVAL_HOURS,
+    DEFAULT_SCAN_INTERVAL_MIN,
+    DEVICE_TYPE_FAN,
+    DEVICE_TYPE_LOCK,
+    DEVICE_TYPE_PURIFIER,
+    DOMAIN,
+    FAN_CMD_TO_STATE,
+    FAN_TIMER_HOURS,
+    PURIFIER_LOCAL_ONLY,
+    SUPPORTED_TYPES,
+)
+from .local import LocalDevices
+
+_LOGGER = logging.getLogger(__name__)
+
+STORED_TOKEN = "access_token"
+LOCAL_ONLY_STATE = frozenset(
+    {
+        "bypass_water_check",
+        "local_uv_runtime_hours",
+        "local_lifetime_liters",
+        "local_water_saved_liters",
+        "local_seen_at",
+    }
+)
+STORED_TOKEN_AT = "access_token_at"
+
+
+@dataclass
+class DeviceData:
+    """Everything known about one device."""
+
+    info: dict[str, Any]
+    state: dict[str, Any] = field(default_factory=dict)
+    analytics: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def type(self) -> str:
+        return self.info.get("device_type", "")
+
+    @property
+    def commands(self) -> set[str]:
+        return {c.get("command") for c in self.info.get("supported_commands") or []}
+
+
+# Kept for readability in purifier platforms.
+PurifierData = DeviceData
+
+type AtombergConfigEntry = ConfigEntry[AtombergCoordinator]
+
+
+class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
+    """Polls get_device_state (device_id=all, one call) and, less often, analytics.
+
+    Fans also update in real time from local UDP broadcasts when enabled.
+    """
+
+    config_entry: AtombergConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: AtombergConfigEntry, api: AtombergApi
+    ) -> None:
+        minutes = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MIN)
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(minutes=minutes),
+        )
+        self.api = api
+        self._analytics_every = timedelta(
+            hours=entry.options.get(
+                CONF_ANALYTICS_INTERVAL, DEFAULT_ANALYTICS_INTERVAL_HOURS
+            )
+        )
+        self._analytics_at: datetime | None = None
+        self.devices: dict[str, dict[str, Any]] = {}
+        self.local: LocalDevices | None = None
+        self._local_wanted = entry.options.get(CONF_LOCAL_UDP, True)
+
+    @property
+    def local_enabled(self) -> bool:
+        return self._local_wanted
+
+    def heard_locally(self, device_id: str) -> bool:
+        return bool(self.local and self.local.ip_for(device_id))
+
+    def of_type(self, device_type: str) -> list[str]:
+        return [
+            d for d, i in self.devices.items() if i.get("device_type") == device_type
+        ]
+
+    async def _async_setup(self) -> None:
+        try:
+            devices = await self.api.async_get_devices()
+        except AtombergAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except AtombergError as err:
+            raise UpdateFailed(f"Could not list devices: {err}") from err
+        finally:
+            self._persist_token()
+        self.devices = {
+            d["device_id"]: d
+            for d in devices
+            if d.get("device_type") in SUPPORTED_TYPES and d.get("device_id")
+        }
+        _LOGGER.debug(
+            "Found devices: %s",
+            {k: v.get("device_type") for k, v in self.devices.items()},
+        )
+        purifiers = set(self.of_type(DEVICE_TYPE_PURIFIER))
+        if self._local_wanted and (self.of_type(DEVICE_TYPE_FAN) or purifiers):
+            self.local = LocalDevices(self._on_local_state, purifiers)
+            try:
+                await self.local.start()
+            except OSError as err:
+                _LOGGER.warning(
+                    "Local UDP disabled, could not listen on port 5625 (%s). "
+                    "Another integration may be using it",
+                    err,
+                )
+                self.local = None
+
+    async def async_shutdown(self) -> None:
+        if self.local:
+            self.local.stop()
+        await super().async_shutdown()
+
+    @callback
+    def _on_local_state(self, device_id: str, state: dict[str, Any]) -> None:
+        if not self.data or device_id not in self.data:
+            return
+        if self.data[device_id].type == DEVICE_TYPE_PURIFIER:
+            # Local purifier state lacks cloud-only keys; merge, don't replace.
+            state = {**state, "local_seen_at": int(datetime.now(UTC).timestamp())}
+        self.data[device_id].state.update(state)
+        self.async_update_listeners()
+
+    def _persist_token(self) -> None:
+        """Keep the access token across restarts so we don't spend quota on it."""
+        tok = self.api.token
+        if not tok or self.config_entry.data.get(STORED_TOKEN) == tok.token:
+            return
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            data={
+                **self.config_entry.data,
+                STORED_TOKEN: tok.token,
+                STORED_TOKEN_AT: tok.fetched_at.isoformat(),
+            },
+        )
+
+    async def _async_update_data(self) -> dict[str, DeviceData]:
+        if not self.devices:
+            return {}
+        previous = self.data or {}
+        want_analytics = any(
+            i.get("device_type") != DEVICE_TYPE_LOCK for i in self.devices.values()
+        )
+        try:
+            states = {
+                s.get("device_id"): s for s in await self.api.async_get_state("all")
+            }
+            now = datetime.now(UTC)
+            analytics: dict[str, dict[str, Any]] | None = None
+            if want_analytics and (
+                self._analytics_at is None
+                or now - self._analytics_at >= self._analytics_every
+            ):
+                try:
+                    analytics = {
+                        a.get("device_id"): a
+                        for a in await self.api.async_get_analytics("all")
+                    }
+                except AtombergQuotaError:
+                    raise
+                except AtombergError as err:
+                    _LOGGER.debug("Analytics not available: %s", err)
+                self._analytics_at = now
+        except AtombergAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except AtombergQuotaError as err:
+            raise UpdateFailed(
+                f"Atomberg API quota exhausted (resets 00:00 UTC): {err}"
+            ) from err
+        except AtombergError as err:
+            raise UpdateFailed(str(err)) from err
+        finally:
+            self._persist_token()
+
+        result: dict[str, DeviceData] = {}
+        for dev_id, info in self.devices.items():
+            prev = previous.get(dev_id)
+            state = states.get(dev_id) or (prev.state if prev else {})
+            if prev and state is not prev.state:
+                # Keep values only the local broadcast provides.
+                state = {
+                    **{k: v for k, v in prev.state.items() if k in LOCAL_ONLY_STATE},
+                    **state,
+                }
+            result[dev_id] = DeviceData(
+                info=info,
+                state=state,
+                analytics=(
+                    analytics.get(dev_id, {})
+                    if analytics is not None
+                    else (prev.analytics if prev else {})
+                ),
+            )
+        return result
+
+    async def async_send(self, device_id: str, command: dict[str, Any]) -> None:
+        """Send a command (locally over UDP for fans when possible) and update optimistically.
+
+        We do not poll right after a cloud command, to save quota; the next
+        scheduled refresh confirms it. Fans confirm via their UDP broadcast.
+        """
+        info = self.devices.get(device_id, {})
+        is_fan = info.get("device_type") == DEVICE_TYPE_FAN
+        local_only = bool(PURIFIER_LOCAL_ONLY & command.keys())
+        if local_only:
+            if not (self.local and self.local.send(device_id, command)):
+                raise HomeAssistantError(
+                    "This setting only works over the local network, and the purifier "
+                    "hasn't been heard on UDP 5625. Check that local UDP is enabled and "
+                    "that Home Assistant can receive LAN broadcasts."
+                )
+            sent_locally = True
+        else:
+            sent_locally = bool(
+                is_fan and self.local and self.local.send(device_id, command)
+            )
+        if not sent_locally:
+            try:
+                await self.api.async_send_command(device_id, command)
+            except AtombergDeviceOffline as err:
+                raise HomeAssistantError(f"Device is offline: {err}") from err
+            except AtombergQuotaError as err:
+                raise HomeAssistantError(
+                    f"Atomberg API quota exhausted: {err}"
+                ) from err
+            except AtombergAuthError as err:
+                self.config_entry.async_start_reauth(self.hass)
+                raise HomeAssistantError(f"Authentication failed: {err}") from err
+            except AtombergError as err:
+                raise HomeAssistantError(f"Command failed: {err}") from err
+            finally:
+                self._persist_token()
+
+        if self.data and device_id in self.data:
+            st = self.data[device_id].state
+            if is_fan:
+                for k, v in command.items():
+                    if k in FAN_CMD_TO_STATE:
+                        st[FAN_CMD_TO_STATE[k]] = v
+                    elif k == "timer":
+                        st["timer_hours"] = FAN_TIMER_HOURS.get(v, 0)
+                        st["timer_time_elapsed_mins"] = 0
+            else:
+                st.update(command)
+            self.async_update_listeners()
+
+    async def async_lock_pin(
+        self, device_id: str, start: int | None = None, end: int | None = None
+    ) -> dict[str, Any]:
+        try:
+            return await self.api.async_get_lock_pin(device_id, start, end)
+        except AtombergQuotaError as err:
+            raise HomeAssistantError(f"Atomberg API quota exhausted: {err}") from err
+        except AtombergError as err:
+            raise HomeAssistantError(f"Could not create guest PIN: {err}") from err
+        finally:
+            self._persist_token()
+
+
+def token_from_entry(data: dict[str, Any]) -> AccessToken | None:
+    token = data.get(STORED_TOKEN)
+    at = data.get(STORED_TOKEN_AT)
+    if not token or not at:
+        return None
+    try:
+        return AccessToken(token, datetime.fromisoformat(at))
+    except ValueError:
+        return None

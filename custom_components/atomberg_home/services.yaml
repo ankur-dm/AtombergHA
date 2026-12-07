@@ -1,0 +1,15 @@
+create_guest_pin:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: atomberg_home
+    start:
+      required: false
+      selector:
+        datetime:
+    end:
+      required: false
+      selector:
+        datetime:

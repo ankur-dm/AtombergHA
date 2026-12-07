@@ -1,4 +1,4 @@
-"""Small async client for the Atomberg Home public API (v2).
+"""Small async client for the Atomberg Home public API (v2): fans, purifiers, locks.
 
 Docs: https://developer.atomberg-iot.com
 """
@@ -155,11 +155,15 @@ class AtombergApi:
         return list((msg or {}).get("devices_list") or [])
 
     async def async_get_state(self, device_id: str = "all") -> list[dict[str, Any]]:
-        msg = await self._call("GET", "get_device_state", params={"device_id": device_id})
+        msg = await self._call(
+            "GET", "get_device_state", params={"device_id": device_id}
+        )
         return list((msg or {}).get("device_state") or [])
 
     async def async_get_analytics(self, device_id: str = "all") -> list[dict[str, Any]]:
-        msg = await self._call("GET", "get_device_analytics", params={"device_id": device_id})
+        msg = await self._call(
+            "GET", "get_device_analytics", params={"device_id": device_id}
+        )
         # The response key is device_state, not device_analytics (per docs).
         return list((msg or {}).get("device_state") or [])
 
@@ -168,3 +172,17 @@ class AtombergApi:
         return await self._call(
             "POST", "send_command", body={"device_id": device_id, "command": command}
         )
+
+    async def async_get_lock_pin(
+        self, device_id: str, start_time: int | None = None, end_time: int | None = None
+    ) -> dict[str, Any]:
+        """Create a guest PIN. G1 needs only device_id; Azhero/SL1 needs a window (epoch s)."""
+        body: dict[str, Any] = {"device_id": device_id}
+        if start_time is not None and end_time is not None:
+            body["start_time"] = int(start_time)
+            body["end_time"] = int(end_time)
+        msg = await self._call("POST", "get_lock_dynamic_pin", body=body)
+        if isinstance(msg, dict) and isinstance(msg.get("data"), dict):
+            return msg["data"]
+        # Azhero/SL1 may return its platform's own format unchanged.
+        return msg if isinstance(msg, dict) else {"raw": msg}

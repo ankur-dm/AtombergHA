@@ -26,7 +26,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent / "custom_components" / "atomberg_intellon"))
+sys.path.insert(0, str(HERE.parent / "custom_components" / "atomberg_home"))
 
 import sleep_window  # noqa: E402
 from aiohttp import ClientSession, web  # noqa: E402
