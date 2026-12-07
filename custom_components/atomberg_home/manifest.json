@@ -5,10 +5,10 @@
     "@ankur-dm"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/ankur-dm/Unofficial-AtombergHA",
+  "documentation": "https://github.com/ankur-dm/AtombergHA",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/ankur-dm/Unofficial-AtombergHA/issues",
+  "issue_tracker": "https://github.com/ankur-dm/AtombergHA/issues",
   "requirements": [],
   "version": "0.2.0"
 }

@@ -2,8 +2,8 @@
 
 # Unofficial Atomberg integration for Home Assistant
 
-[![Validate](https://github.com/ankur-dm/Unofficial-AtombergHA/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/ankur-dm/Unofficial-AtombergHA/actions/workflows/validate.yml)
-[![Release](https://img.shields.io/github/v/release/ankur-dm/Unofficial-AtombergHA?sort=semver)](https://github.com/ankur-dm/Unofficial-AtombergHA/releases)
+[![Validate](https://github.com/ankur-dm/AtombergHA/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/ankur-dm/AtombergHA/actions/workflows/validate.yml)
+[![Release](https://img.shields.io/github/v/release/ankur-dm/AtombergHA?sort=semver)](https://github.com/ankur-dm/AtombergHA/releases)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 
 A Home Assistant custom integration for **Atomberg** smart home devices:
@@ -62,12 +62,12 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 ### HACS (recommended)
 
 1. In HACS, open **⋮ → Custom repositories**.
-2. Add `https://github.com/ankur-dm/Unofficial-AtombergHA` with category **Integration**.
+2. Add `https://github.com/ankur-dm/AtombergHA` with category **Integration**.
 3. Search for **Atomberg Home**, install it and restart Home Assistant.
 
 ### Manual
 
-1. Download `atomberg_home.zip` from the [latest release](https://github.com/ankur-dm/Unofficial-AtombergHA/releases/latest).
+1. Download `atomberg_home.zip` from the [latest release](https://github.com/ankur-dm/AtombergHA/releases/latest).
 2. Unzip it into `config/custom_components/atomberg_home/`.
 3. Restart Home Assistant.
 
