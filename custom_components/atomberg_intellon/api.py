@@ -13,7 +13,10 @@ from typing import Any
 
 import aiohttp
 
-from .const import API_BASE, TOKEN_LIFETIME
+try:
+    from .const import API_BASE, TOKEN_LIFETIME
+except ImportError:  # loaded standalone by scripts/atomberg_cli.py
+    from const import API_BASE, TOKEN_LIFETIME  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(__name__)
 

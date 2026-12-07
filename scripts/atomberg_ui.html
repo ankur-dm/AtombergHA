@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atomberg Intellon tester</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14181f; --muted: #5b6472; --line: #e3e6eb;
+    --accent: #0b6bcb; --ok: #1a7f4b; --bad: #c0392b; --warn: #b7791f;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --card: #171b21; --ink: #e8ebf0; --muted: #98a2b3; --line: #262c35; --accent: #4ea1ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.45; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 24px;
+           border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+  h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 600; }
+  .quota { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .quota b { color: var(--ink); }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
+  button, select, input { font: inherit; color: inherit; }
+  button { border: 1px solid var(--line); background: var(--card); padding: 7px 12px; border-radius: 8px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: progress; }
+  select, input { border: 1px solid var(--line); background: var(--bg); padding: 6px 8px; border-radius: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .card h2 { margin: 0 0 4px; font-size: 18px; }
+  .sub { color: var(--muted); margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .tile .k { color: var(--muted); font-size: 12px; }
+  .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
+  .pill.muted { background: var(--line); color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .row label { min-width: 130px; color: var(--muted); }
+  ul.faults { margin: 4px 0 12px; padding-left: 18px; }
+  details { margin-top: 16px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; font-size: 12px; max-height: 320px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 10px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  .empty { color: var(--muted); text-align: center; padding: 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Atomberg Intellon tester</h1>
+  <span class="quota">API calls this session: <b id="calls">0</b> / 100 daily</span>
+  <button id="btnDevices">Load devices</button>
+  <button id="btnState" class="primary">Refresh state</button>
+  <button id="btnAll">State + usage</button>
+</header>
+<main>
+  <div id="devices"><div class="card empty">Click <b>Load devices</b>, then <b>Refresh state</b>. Every click uses API quota.</div></div>
+  <div class="card">
+    <h3>Activity</h3>
+    <pre id="log">–</pre>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+let META = {}, DEVICES = [], STATES = {};
+const LABEL = {ro_only: "RO only", adaptive: "Adaptive", tastetune_50_100: "TasteTune 50–100", tastetune_75_125: "TasteTune 75–125", tastetune_100_150: "TasteTune 100–150", vacay: "Vacay"};
+const lab = v => LABEL[v] || v;
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3500); }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function call(url, opts) {
+  document.querySelectorAll("button").forEach(b => b.disabled = true);
+  try {
+    const r = await fetch(url, opts);
+    const j = await r.json();
+    if (j.calls !== undefined) $("#calls").textContent = j.calls;
+    if (!r.ok) throw new Error(`${j.kind || "Error"} ${j.status || r.status}: ${j.error}`);
+    return j;
+  } catch (e) { toast(e.message); throw e; }
+  finally { document.querySelectorAll("button").forEach(b => b.disabled = false); refreshMeta(); }
+}
+
+async function refreshMeta() {
+  const m = await (await fetch("/api/meta")).json();
+  META = m; $("#calls").textContent = m.calls;
+  $("#log").textContent = m.log.length ? m.log.slice().reverse().join("\n") : "–";
+}
+
+function faultBlock(title, f) {
+  if (!f) return `<div class="row"><label>${title}</label><span class="pill muted">not reported</span></div>`;
+  if (f.healthy) return `<div class="row"><label>${title}</label><span class="pill ok">OK</span></div>`;
+  const items = (f.codes || []).map((c, i) => `<li><b>${esc(c)}</b> – ${esc((f.descriptions || [])[i])}</li>`).join("");
+  const flags = "filter_choke" in f ? ` <span class="pill ${f.filter_choke ? "bad" : "ok"}">filter ${f.filter_choke ? "choked" : "ok"}</span> <span class="pill ${f.sv_fault ? "bad" : "ok"}">valves ${f.sv_fault ? "fault" : "ok"}</span>` : "";
+  return `<div class="row"><label>${title}</label><span class="pill bad">${(f.codes || []).length} active</span>${flags}</div><ul class="faults">${items}</ul>`;
+}
+
+function opts(map, cur) { return Object.entries(map).map(([k, v]) => `<option value="${k}" ${String(cur) === k ? "selected" : ""}>${lab(v)}</option>`).join(""); }
+
+function render() {
+  const purifiers = DEVICES.filter(d => d.device_type === "water_purifier");
+  if (!DEVICES.length) return;
+  if (!purifiers.length) { $("#devices").innerHTML = `<div class="card empty">No water purifier on this account. Devices found: ${DEVICES.map(d => esc(d.name) + " (" + esc(d.device_type) + ")").join(", ")}</div>`; return; }
+  $("#devices").innerHTML = purifiers.map(d => {
+    const s = STATES[d.device_id] || {}; const a = s._analytics || {};
+    const has = Object.keys(s).length > 0;
+    const online = s.is_online === undefined ? `<span class="pill muted">unknown</span>` : `<span class="pill ${s.is_online ? "ok" : "bad"}">${s.is_online ? "online" : "offline"}</span>`;
+    const last = s.ts_epoch_seconds ? new Date(s.ts_epoch_seconds * 1000).toLocaleString() : "–";
+    const modeName = lab(META.modes?.[String(s.mode)] ?? s.mode ?? "–");
+    const sleepSupported = "sleep_mode" in s;
+    return `<section class="card" data-id="${esc(d.device_id)}">
+      <h2>${esc(d.name || "Purifier")} ${online}</h2>
+      <div class="sub">${esc(d.model)} · series ${esc(d.series)} · ${esc(d.room || "")} · id ${esc(d.device_id)} · last report ${esc(last)}</div>
+      ${has ? `
+      <div class="tiles">
+        <div class="tile"><div class="k">Input TDS</div><div class="v">${s.input_tds ?? "–"} <small>ppm</small></div></div>
+        <div class="tile"><div class="k">Tank TDS</div><div class="v">${s.tank_tds ?? "–"} <small>ppm</small></div></div>
+        <div class="tile"><div class="k">Mode</div><div class="v" style="font-size:16px">${esc(modeName)}</div></div>
+        <div class="tile"><div class="k">Water saved</div><div class="v">${a.water_saved_liters ?? "–"} <small>L</small></div></div>
+        <div class="tile"><div class="k">UV lamp</div><div class="v">${a.uv_runtime_hours ?? "–"} <small>h</small></div></div>
+      </div>
+      <div class="grid2">
+        <div>
+          <h3>Health</h3>
+          ${faultBlock("Choking faults", s.choking_faults)}
+          ${faultBlock("System faults", s.system_faults)}
+        </div>
+        <div>
+          <h3>Controls</h3>
+          <div class="row"><label>Purification mode</label><select data-k="mode">${opts(META.modes, s.mode)}</select><button data-send="mode">Send</button></div>
+          <div class="row"><label>Fallback mode</label><select data-k="fallback_mode">${opts(META.fallback_modes, s.fallback_mode)}</select><button data-send="fallback_mode">Send</button></div>
+          <div class="row"><label>TDS threshold</label>${"tds_threshold" in s ? `<input type="number" data-k="tds_threshold" min="${META.tds_min}" max="${META.tds_max}" value="${s.tds_threshold}" style="width:90px"> ppm <button data-send="tds_threshold">Send</button>` : `<span class="pill muted">not on this firmware</span>`}</div>
+          <div class="row"><label>Display idle sleep</label><span class="pill ${s.idle_sleep ? "ok" : "muted"}">${s.idle_sleep ? "on" : "off"}</span><button data-idle="1">On</button><button data-idle="0">Off</button></div>
+          <div class="row"><label>Sleep window</label>${sleepSupported ? `<span class="pill ${s.sleep_mode ? "ok" : "muted"}">${s.sleep_mode ? "on" : "off"}</span>
+            <input type="time" data-k="start" value="${esc((s._sleep_start_local || "23:00").slice(0,5))}"> to
+            <input type="time" data-k="stop" value="${esc((s._sleep_stop_local || "06:00").slice(0,5))}">
+            <button data-sleep="1">Set on</button><button data-sleep="0">Off</button>` : `<span class="pill muted">not on this firmware</span>`}</div>
+        </div>
+      </div>` : `<div class="empty">No state yet. Click <b>Refresh state</b>.</div>`}
+      <details><summary>Raw data</summary><pre>${esc(JSON.stringify({device: d, state: s}, null, 2))}</pre></details>
+    </section>`;
+  }).join("");
+}
+
+async function send(id, command) {
+  const j = await call("/api/command", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({device_id: id, command}) });
+  toast(`Sent ${JSON.stringify(j.sent)}. Refresh state in a bit to confirm.`);
+  const s = STATES[id]; if (s) { Object.assign(s, command); render(); }
+}
+
+$("#devices").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const card = b.closest("section"); const id = card.dataset.id;
+  const val = k => card.querySelector(`[data-k="${k}"]`).value;
+  if (b.dataset.send) {
+    const k = b.dataset.send; const v = parseInt(val(k), 10);
+    if (k === "tds_threshold" && (v < META.tds_min || v > META.tds_max)) return toast(`TDS threshold must be ${META.tds_min}-${META.tds_max}`);
+    send(id, {[k]: v});
+  } else if (b.dataset.idle) send(id, {idle_sleep: +b.dataset.idle});
+  else if (b.dataset.sleep === "1") send(id, {sleep_mode: 1, start_utc: val("start"), stop_utc: val("stop")});
+  else if (b.dataset.sleep === "0") send(id, {sleep_mode: 0});
+});
+
+async function loadDevices() { const j = await call("/api/devices?refresh=1"); DEVICES = j.devices; render(); }
+async function loadState(analytics) {
+  if (!DEVICES.length) await loadDevices();
+  const j = await call("/api/state" + (analytics ? "?analytics=1" : ""));
+  STATES = Object.fromEntries(j.states.map(s => [s.device_id, s])); render();
+}
+$("#btnDevices").onclick = loadDevices;
+$("#btnState").onclick = () => loadState(false);
+$("#btnAll").onclick = () => loadState(true);
+refreshMeta();
+</script>
+</body>
+</html>

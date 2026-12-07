@@ -36,6 +36,22 @@ That leaves about 20 calls a day for commands. If you also use the Atomberg MCP 
 
 Atomberg's docs say local UDP (port 5625) works for fans only. Purifiers are cloud-only through the API. If you find otherwise, please open an issue.
 
+## Test without Home Assistant
+
+The `scripts/` folder has two standalone testers that use the same API client as the integration. They only need `aiohttp`:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install aiohttp
+export ATOMBERG_API_KEY=...  ATOMBERG_REFRESH_TOKEN=...   # or leave unset to be prompted (hidden)
+
+.venv/bin/python scripts/atomberg_cli.py summary            # decoded state + usage (3 calls)
+.venv/bin/python scripts/atomberg_cli.py set mode vacay     # send a command
+.venv/bin/python scripts/atomberg_cli.py set sleep on 23:00 06:00
+.venv/bin/python scripts/atomberg_ui.py                     # web UI at http://127.0.0.1:8765
+```
+
+Every click or command uses API quota. Each tool shows how many calls it has used. The access token is cached in `~/.atomberg_token.json` for 23 hours.
+
 ## Development
 
 ```bash
