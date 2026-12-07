@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import CONCENTRATION_PARTS_PER_MILLION, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DEVICE_TYPE_PURIFIER, TDS_THRESHOLD_MAX, TDS_THRESHOLD_MIN
+from .const import DEVICE_TYPE_PURIFIER, PPM, TDS_THRESHOLD_MAX, TDS_THRESHOLD_MIN
 from .coordinator import AtombergConfigEntry
 from .entity import AtombergEntity
 
@@ -29,7 +29,7 @@ class AtombergTdsThreshold(AtombergEntity, NumberEntity):
     _attr_native_max_value = TDS_THRESHOLD_MAX
     _attr_native_step = 1
     _attr_mode = NumberMode.BOX
-    _attr_native_unit_of_measurement = CONCENTRATION_PARTS_PER_MILLION
+    _attr_native_unit_of_measurement = PPM
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator, device_id: str) -> None:

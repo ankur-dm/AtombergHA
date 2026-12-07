@@ -14,7 +14,6 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
     EntityCategory,
     UnitOfEnergy,
@@ -24,7 +23,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DEVICE_TYPE_FAN, DEVICE_TYPE_LOCK, DEVICE_TYPE_PURIFIER, MODES
+from .const import DEVICE_TYPE_FAN, DEVICE_TYPE_LOCK, DEVICE_TYPE_PURIFIER, MODES, PPM
 from .coordinator import AtombergConfigEntry, PurifierData
 from .entity import AtombergEntity
 
@@ -95,14 +94,14 @@ def _health_sensor(part: str, icon: str) -> AtombergSensorDescription:
 PURIFIER_SENSORS: tuple[AtombergSensorDescription, ...] = (
     AtombergSensorDescription(
         key="input_tds",
-        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        native_unit_of_measurement=PPM,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         value_fn=lambda p: p.state.get("input_tds"),
     ),
     AtombergSensorDescription(
         key="tank_tds",
-        native_unit_of_measurement=CONCENTRATION_PARTS_PER_MILLION,
+        native_unit_of_measurement=PPM,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         value_fn=lambda p: p.state.get("tank_tds"),

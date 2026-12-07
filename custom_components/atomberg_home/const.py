@@ -81,6 +81,9 @@ FALLBACK_MODES: Final[dict[int, str]] = {
     k: v for k, v in MODES.items() if k in (0, 2, 3, 4)
 }
 
+# Parts per million. HA's CONCENTRATION_PARTS_PER_MILLION constant goes away in 2027.8.
+PPM: Final = "ppm"
+
 TDS_THRESHOLD_MIN: Final = 100
 TDS_THRESHOLD_MAX: Final = 300
 
