@@ -436,7 +436,7 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     for (let i = 0; i < 6; i++) d += ` q 35 ${-amp} 70 0 t 70 0`;
     return d + ` V 260 H 0 Z`;
   };
-  return `<svg class="art pur" viewBox="-52 0 252 250" role="img" aria-label="Water purifier" class="${filling ? "filling" : ""}">
+  return `<svg class="art pur${filling ? " filling" : ""}" viewBox="-52 0 252 250" role="img" aria-label="Water purifier">
     <defs>
       <clipPath id="pbody"><rect x="31" y="9" width="138" height="226" rx="15"/></clipPath>
       <linearGradient id="pw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fb3be" stop-opacity=".75"/><stop offset="1" stop-color="#0d4249" stop-opacity=".95"/></linearGradient>
@@ -627,7 +627,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
       ${
         thr
           ? `<div class="sec">TDS threshold</div>
-        <div class="rangehead"><span>RO below, UF above</span><span class="gold" id="thrv">${thrVal ?? "–"} ppm</span></div>
+        <div class="rangehead"><span>UF below, RO above</span><span class="gold" id="thrv">${thrVal ?? "–"} ppm</span></div>
         <input type="range" data-number="tds_threshold" min="${thr.attributes.min ?? 100}" max="${thr.attributes.max ?? 300}" step="${
               thr.attributes.step ?? 1
             }" value="${thrVal ?? 200}" ${this.has("tds_threshold") ? "" : "disabled"} aria-label="TDS threshold">`
