@@ -982,3 +982,36 @@ async def test_switch_cloud_setup_to_local(hass: HomeAssistant, api_mock) -> Non
     assert _eid(hass, "sensor", DEV, "tank_tds") == tds_entity
     assert hass.states.get(tds_entity).state == "48"
     assert not _calls(api_mock, "get_device_state")
+
+
+async def test_switch_to_local_while_not_loaded(
+    hass: HomeAssistant, api_mock
+) -> None:
+    """Quota used up, so the account entry can't load: switching still keeps devices."""
+    from custom_components.atomberg_home.local import LocalDevices
+
+    entry = await _setup(hass)
+    tds_entity = _eid(hass, "sensor", DEV, "tank_tds")
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    sent: list = []
+    with patch.object(LocalDevices, "start", _fake_lan(sent)):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                "scan_interval": 20,
+                "analytics_interval": 6,
+                "local_udp": False,
+                "go_local": True,
+            },
+        )
+        await hass.async_block_till_done()
+    assert entry.data["connection"] == "local"
+    assert sorted(d["device_id"] for d in entry.data["local_devices"]) == sorted(
+        [DEV, FAN]
+    )
+    # It starts straight away, now without the account.
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    assert _eid(hass, "sensor", DEV, "tank_tds") == tds_entity
+    assert hass.states.get(tds_entity).state == "48"

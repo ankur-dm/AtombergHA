@@ -88,7 +88,8 @@
     },
     "error": {
       "no_devices_selected": "Pick at least one device.",
-      "local_exists": "A local-only Atomberg setup already exists. Add these devices there instead."
+      "local_exists": "A local-only Atomberg setup already exists. Add these devices there instead.",
+      "no_known_devices": "No fans or purifiers are known for this setup yet, so there is nothing to switch. Add them with the Local network setup instead."
     }
   },
   "entity": {
