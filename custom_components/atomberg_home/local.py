@@ -157,10 +157,10 @@ class LocalDevices:
         self,
         on_state: Callable[[str, dict[str, Any]], None],
         purifiers: set[str] | None = None,
-        on_seen: Callable[[str], None] | None = None,
+        on_beacon: Callable[[str, bool], None] | None = None,
     ) -> None:
         self._on_state = on_state
-        self._on_seen = on_seen
+        self._on_beacon = on_beacon
         self.purifiers = {p.lower() for p in purifiers or ()}
         self.ips: dict[str, tuple[str, float]] = {}  # mac -> (ip, last_seen)
         self.series: dict[str, str] = {}
@@ -193,8 +193,8 @@ class LocalDevices:
             self.ips[mac] = (ip, time.monotonic())
             if payload["series"]:
                 self.series[mac] = payload["series"]
-            if newly_seen and self._on_seen:
-                self._on_seen(mac)
+            if self._on_beacon:
+                self._on_beacon(mac, newly_seen)
             return
         dev = str(payload.get("device_id", "")).lower()
         msg_id = payload.get("message_id")

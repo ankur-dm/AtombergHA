@@ -34,6 +34,7 @@ from .const import (
     FAN_CMD_TO_STATE,
     FAN_TIMER_HOURS,
     LOCAL_STATE_MAX_AGE_S,
+    LOCAL_STATE_RETRY_S,
     PURIFIER_LOCAL_ONLY,
     SUPPORTED_TYPES,
     TDS_THRESHOLD_MAX,
@@ -108,6 +109,8 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         self.devices: dict[str, dict[str, Any]] = {}
         self.all_devices: dict[str, dict[str, Any]] = {}
         self.local: LocalDevices | None = None
+        # Purifier id -> (when we last asked for its status, unanswered requests)
+        self._local_asked: dict[str, tuple[float, int]] = {}
         self._local_wanted = entry.options.get(CONF_LOCAL_UDP, True)
 
     @property
@@ -149,7 +152,7 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         purifiers = set(self.of_type(DEVICE_TYPE_PURIFIER))
         if self._local_wanted and (self.of_type(DEVICE_TYPE_FAN) or purifiers):
             self.local = LocalDevices(
-                self._on_local_state, purifiers, self._on_local_seen
+                self._on_local_state, purifiers, self._on_local_beacon
             )
             try:
                 await self.local.start()
@@ -173,38 +176,46 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         if self.data[device_id].type == DEVICE_TYPE_PURIFIER:
             # Local purifier state lacks cloud-only keys; merge, don't replace.
             state = {**state, "local_seen_at": int(datetime.now(UTC).timestamp())}
+            self._local_asked.pop(device_id, None)
         self.data[device_id].state.update(state)
         self.async_update_listeners()
 
     @callback
-    def _on_local_seen(self, device_id: str) -> None:
-        """A device started announcing itself on the LAN."""
-        if self.data and device_id in self.data:
-            self._request_local_state(device_id, self.data[device_id].state)
+    def _on_local_beacon(self, device_id: str, newly_seen: bool) -> None:
+        """A device announced itself on the LAN (about once a second)."""
+        if not self.data or device_id not in self.data:
+            return
+        self._request_local_state(device_id)
+        if newly_seen:
             self.async_update_listeners()
 
     @callback
-    def _request_local_state(self, device_id: str, state: dict[str, Any]) -> None:
-        """Make a purifier broadcast its full status.
+    def _request_local_state(self, device_id: str) -> None:
+        """Make a purifier broadcast its full status if we have no recent one.
 
         Purifiers only broadcast after a command, and there is no known read
         command. Sending the TDS threshold they already have changes nothing
         and triggers the broadcast.
         """
-        if (
-            not self.local
-            or self.devices.get(device_id, {}).get("device_type")
-            != DEVICE_TYPE_PURIFIER
-        ):
+        device = self.data[device_id]
+        if not self.local or device.type != DEVICE_TYPE_PURIFIER:
             return
-        age = datetime.now(UTC).timestamp() - state.get("local_seen_at", 0)
-        threshold = state.get("tds_threshold")
+        now = datetime.now(UTC).timestamp()
+        if now - device.state.get("local_seen_at", 0) < LOCAL_STATE_MAX_AGE_S:
+            return
+        asked_at, tries = self._local_asked.get(device_id, (0.0, 0))
+        wait = min(
+            LOCAL_STATE_RETRY_S * 2 ** min(max(tries - 1, 0), 10), LOCAL_STATE_MAX_AGE_S
+        )
+        if tries and now - asked_at < wait:
+            return
+        threshold = device.state.get("tds_threshold")
         if (
-            age >= LOCAL_STATE_MAX_AGE_S
-            and isinstance(threshold, (int, float))
+            isinstance(threshold, (int, float))
             and TDS_THRESHOLD_MIN <= threshold <= TDS_THRESHOLD_MAX
+            and self.local.send(device_id, {"tds_threshold": int(threshold)})
         ):
-            self.local.send(device_id, {"tds_threshold": int(threshold)})
+            self._local_asked[device_id] = (now, tries + 1)
 
     def _persist_token(self) -> None:
         """Keep the access token across restarts so we don't spend quota on it."""
@@ -277,7 +288,6 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
                     else (prev.analytics if prev else {})
                 ),
             )
-            self._request_local_state(dev_id, state)
         return result
 
     async def async_send(self, device_id: str, command: dict[str, Any]) -> None:

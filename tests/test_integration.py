@@ -451,22 +451,59 @@ async def test_purifier_local_state_is_requested(hass: HomeAssistant, api_mock) 
     coordinator.local.handle(beacon, "192.0.2.149")
     assert sent == [request]
     coordinator.local.handle(beacon, "192.0.2.149")
-    assert sent == [request]  # only when newly seen
+    assert sent == [request]  # beacons come every second; don't flood
+
+    # No answer (lost packet): ask again after a while, then wait longer.
+    asked_at, tries = coordinator._local_asked[DEV]
+    coordinator._local_asked[DEV] = (asked_at - 11, tries)
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent == [request] * 2
+    asked_at, tries = coordinator._local_asked[DEV]
+    coordinator._local_asked[DEV] = (asked_at - 11, tries)
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent == [request] * 2
 
     # A fan beacon never triggers a request.
     coordinator.local.handle(f"{FAN}I1".encode(), "192.0.2.50")
-    assert sent == [request]
+    assert sent == [request] * 2
 
-    # A recent local status means the next poll doesn't ask again.
+    # Answered: quiet until the status is old.
     msg = '{"device_id":"%s","message_id":"r1","state_string":"%s"}' % (
         DEV,
         _purifier_state_string(0),
     )
     coordinator.local.handle(msg.encode().hex().encode(), "192.0.2.149")
-    await coordinator.async_refresh()
-    assert sent == [request]
-
-    # An old one does, with the freshly polled threshold.
+    coordinator.data[DEV].state["tds_threshold"] = 180
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent == [request] * 2
     coordinator.data[DEV].state["local_seen_at"] = 0
-    await coordinator.async_refresh()
-    assert sent == [request, request]
+    coordinator.local.handle(beacon, "192.0.2.149")
+    assert sent == [request] * 3
+
+
+async def test_purifier_heard_before_first_poll(hass: HomeAssistant, api_mock) -> None:
+    """A purifier heard while setup is still loading must be asked afterwards."""
+    from custom_components.atomberg_home.local import LocalDevices
+
+    sent = []
+
+    class FakeTransport:
+        def sendto(self, data, addr):
+            sent.append(data)
+
+        def close(self):
+            pass
+
+    async def fake_start(self, port=5625):
+        self._transport = FakeTransport()
+        self.handle(f"{DEV}_W2".encode(), "192.0.2.149")
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=DATA, unique_id="x", options={"local_udp": True}
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start", fake_start):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    entry.runtime_data.local.handle(f"{DEV}_W2".encode(), "192.0.2.149")
+    assert sent == [b'{"tds_threshold": 180}']

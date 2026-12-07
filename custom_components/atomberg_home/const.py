@@ -39,6 +39,8 @@ UDP_COMMAND_PORT: Final = 5600
 BEACON_TIMEOUT_S: Final = 30
 # Ask a purifier for its local status when none has arrived for this long.
 LOCAL_STATE_MAX_AGE_S: Final = 15 * 60
+# UDP requests can get lost: retry after this long, doubling up to the max age.
+LOCAL_STATE_RETRY_S: Final = 10
 
 FAN_SPEED_COUNT: Final = 6
 # {"timer": val} -> hours
