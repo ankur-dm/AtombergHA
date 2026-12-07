@@ -117,6 +117,7 @@ Entity names follow the device name in the Atomberg app, for example `sensor.kit
 | Switch | Display idle sleep, Sleep window | |
 | Switch | **Skip flow check** | Local network only (see below) |
 | Time | Sleep window start, Sleep window end | In your Home Assistant time zone |
+| Button | Pre-filter, Inline sediment filter, Pre-carbon filter, RO membrane, UF membrane, UV lamp, Pump and Alkaliser *replaced* | Sets that part's health back to 100% (local network only) |
 
 **Litres per day:** add a *Utility meter* helper with a daily cycle on *Lifetime water consumption*. It counts from the day you create it.
 
@@ -135,7 +136,8 @@ The percentages are calculated from the purifier's own counters, the same way th
 
 - **They are estimates from usage, not measurements.** Follow the *Filter choked* sensor and the Atomberg app if they disagree.
 - **Worn filters may differ from the app.** Below 85% for the three pre-filters, and below 50% for the RO and UF membranes, the app also mixes in flow measurements. This integration doesn't.
-- **After you replace a filter**, its percentage doesn't go back to 100% here, because the purifier's counters keep running.
+- **After you replace a filter**, press its button, for example *Pre-filter replaced*. Its health goes back to 100% and counts from there. This is stored in Home Assistant only: nothing is sent to the purifier, and the Atomberg app keeps its own record, so update it there too.
+- **Pressed the wrong button?** Run the `atomberg_home.reset_filter` action with `undo: true`.
 
 ### Ceiling fan
 
@@ -177,6 +179,23 @@ response_variable: guest
 ```
 
 The response contains `pin`, `valid_from`, `valid_until` and `raw`. A G1 PIN is 10 digits and lasts about 15 minutes.
+
+### `atomberg_home.reset_filter`
+
+Does the same as the *replaced* buttons, and can undo the last replacement of a part.
+
+| Field | Required | Notes |
+|---|---|---|
+| `device_id` | yes | The purifier device |
+| `part` | yes | `pre_filter`, `sediment_filter`, `pre_carbon_filter`, `ro_membrane`, `uf_membrane`, `uv_lamp`, `pump` or `alkaliser` |
+| `undo` | no | `true` takes back the last replacement |
+
+```yaml
+action: atomberg_home.reset_filter
+data:
+  device_id: 0123456789abcdef0123456789abcdef
+  part: pre_filter
+```
 
 ## Local network (UDP)
 
@@ -244,7 +263,7 @@ logger:
 
 ## Known limitations
 
-- **Filter health** doesn't reset after you replace a filter, and can differ from the app for worn filters. See [Filter health](#filter-health).
+- **Filter health** can differ from the app for worn filters. See [Filter health](#filter-health).
 - Lock control (lock and unlock) isn't offered by the public API.
 - Purifier local decoding is verified on series W2 only.
 - Polling is cloud-based. Fan and purifier state update instantly only when local networking works.

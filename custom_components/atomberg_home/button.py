@@ -1,4 +1,4 @@
-"""Button: create a guest PIN on a smart lock and show it as a notification."""
+"""Buttons: guest PIN on a smart lock, and "replaced" for each purifier part."""
 
 from __future__ import annotations
 
@@ -6,12 +6,14 @@ from datetime import UTC, datetime, timedelta
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DEVICE_TYPE_LOCK, DOMAIN
+from .const import DEVICE_TYPE_LOCK, DEVICE_TYPE_PURIFIER, DOMAIN
 from .coordinator import AtombergConfigEntry
 from .entity import AtombergEntity
+from .local import FILTER_LIFE
 
 # Azhero / SL1 needs a window; the button uses "now for 1 hour".
 DEFAULT_PIN_WINDOW = timedelta(hours=1)
@@ -24,10 +26,17 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(
+    entities: list[ButtonEntity] = [
         AtombergGuestPinButton(coordinator, d)
         for d in coordinator.of_type(DEVICE_TYPE_LOCK)
-    )
+    ]
+    if coordinator.local_enabled:
+        entities.extend(
+            AtombergFilterReplacedButton(coordinator, d, part)
+            for d in coordinator.of_type(DEVICE_TYPE_PURIFIER)
+            for part in FILTER_LIFE
+        )
+    async_add_entities(entities)
 
 
 def pin_window(series: str | None) -> tuple[int | None, int | None]:
@@ -61,3 +70,21 @@ class AtombergGuestPinButton(AtombergEntity, ButtonEntity):
             title="Atomberg guest PIN",
             notification_id=f"{DOMAIN}_pin_{self._device_id}",
         )
+
+
+class AtombergFilterReplacedButton(AtombergEntity, ButtonEntity):
+    """Start a part's life at 100% again. Only changes Home Assistant's records."""
+
+    _attr_icon = "mdi:filter-check-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, device_id: str, part: str) -> None:
+        super().__init__(coordinator, device_id, f"replaced_{part}")
+        self._part = part
+
+    @property
+    def available(self) -> bool:
+        return super().available and "local_counters" in self.state_data
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_filter_replaced(self._device_id, self._part)

@@ -261,6 +261,30 @@
     "button": {
       "guest_pin": {
         "name": "Create guest PIN"
+      },
+      "replaced_pre_filter": {
+        "name": "Pre-filter replaced"
+      },
+      "replaced_sediment_filter": {
+        "name": "Inline sediment filter replaced"
+      },
+      "replaced_pre_carbon_filter": {
+        "name": "Pre-carbon filter replaced"
+      },
+      "replaced_ro_membrane": {
+        "name": "RO membrane replaced"
+      },
+      "replaced_uf_membrane": {
+        "name": "UF membrane replaced"
+      },
+      "replaced_uv_lamp": {
+        "name": "UV lamp replaced"
+      },
+      "replaced_pump": {
+        "name": "Pump replaced"
+      },
+      "replaced_alkaliser": {
+        "name": "Alkaliser replaced"
       }
     }
   },
@@ -281,6 +305,38 @@
           "name": "End",
           "description": "When the PIN stops working (Azhero / SL1 only)."
         }
+      }
+    },
+    "reset_filter": {
+      "name": "Filter replaced",
+      "description": "Sets a purifier part's health back to 100% after you replace it, or undoes that. It only changes Home Assistant's records; nothing is sent to the purifier.",
+      "fields": {
+        "device_id": {
+          "name": "Purifier",
+          "description": "The Atomberg water purifier."
+        },
+        "part": {
+          "name": "Part",
+          "description": "The part you replaced."
+        },
+        "undo": {
+          "name": "Undo",
+          "description": "Take back the last replacement of this part, for example after pressing the wrong button."
+        }
+      }
+    }
+  },
+  "selector": {
+    "purifier_part": {
+      "options": {
+        "pre_filter": "Pre-filter",
+        "sediment_filter": "Inline sediment filter",
+        "pre_carbon_filter": "Pre-carbon filter",
+        "ro_membrane": "RO membrane",
+        "uf_membrane": "UF membrane",
+        "uv_lamp": "UV lamp",
+        "pump": "Pump",
+        "alkaliser": "Alkaliser"
       }
     }
   }

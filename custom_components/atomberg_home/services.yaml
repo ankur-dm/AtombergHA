@@ -13,3 +13,29 @@ create_guest_pin:
       required: false
       selector:
         datetime:
+reset_filter:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: atomberg_home
+    part:
+      required: true
+      selector:
+        select:
+          translation_key: purifier_part
+          options:
+            - pre_filter
+            - sediment_filter
+            - pre_carbon_filter
+            - ro_membrane
+            - uf_membrane
+            - uv_lamp
+            - pump
+            - alkaliser
+    undo:
+      required: false
+      default: false
+      selector:
+        boolean:

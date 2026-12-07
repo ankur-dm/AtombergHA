@@ -10,6 +10,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -40,7 +41,7 @@ from .const import (
     TDS_THRESHOLD_MAX,
     TDS_THRESHOLD_MIN,
 )
-from .local import LocalDevices
+from .local import FILTER_LIFE, LocalDevices, purifier_filter_health
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,10 +54,12 @@ LOCAL_ONLY_STATE = frozenset(
         "local_water_saved_liters",
         "local_tank_level_liters",
         "local_filter_health",
+        "local_counters",
         "local_seen_at",
     }
 )
 STORED_TOKEN_AT = "access_token_at"
+FILTER_STORE_VERSION = 1
 
 
 @dataclass
@@ -114,6 +117,12 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         # Purifier id -> (when we last asked for its status, unanswered requests)
         self._local_asked: dict[str, tuple[float, int]] = {}
         self._local_wanted = entry.options.get(CONF_LOCAL_UDP, True)
+        # Filter replacements: purifier id -> part -> {at, counters, previous}.
+        # Kept outside the config entry, so it survives removing and re-adding it.
+        self._filter_store: Store[dict[str, dict[str, Any]]] = Store(
+            hass, FILTER_STORE_VERSION, f"{DOMAIN}.filter_replacements"
+        )
+        self._replaced: dict[str, dict[str, Any]] = {}
 
     @property
     def local_enabled(self) -> bool:
@@ -128,6 +137,7 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
         ]
 
     async def _async_setup(self) -> None:
+        self._replaced = await self._filter_store.async_load() or {}
         try:
             devices = await self.api.async_get_devices()
         except AtombergAuthError as err:
@@ -180,7 +190,68 @@ class AtombergCoordinator(DataUpdateCoordinator[dict[str, DeviceData]]):
             state = {**state, "local_seen_at": int(datetime.now(UTC).timestamp())}
             self._local_asked.pop(device_id, None)
         self.data[device_id].state.update(state)
+        self._update_filter_health(device_id)
         self.async_update_listeners()
+
+    @callback
+    def _update_filter_health(self, device_id: str) -> None:
+        """Recalculate health, counting only usage since each part was replaced."""
+        state = self.data[device_id].state
+        if not (counters := state.get("local_counters")):
+            return
+        state["local_filter_health"] = purifier_filter_health(
+            counters,
+            {
+                part: record["counters"]
+                for part, record in self._replaced.get(device_id, {}).items()
+            },
+        )
+
+    def filter_replaced_at(self, device_id: str, part: str) -> datetime | None:
+        record = self._replaced.get(device_id, {}).get(part)
+        return datetime.fromtimestamp(record["at"], UTC) if record else None
+
+    async def async_filter_replaced(self, device_id: str, part: str) -> None:
+        """Count a part's life from now. Nothing is sent to the purifier."""
+        if part not in FILTER_LIFE:
+            raise HomeAssistantError(f"Unknown purifier part: {part}")
+        device = (self.data or {}).get(device_id)
+        counters = device.state.get("local_counters") if device else None
+        if not counters:
+            raise HomeAssistantError(
+                "The purifier hasn't reported its usage over the local network yet. "
+                "Try again in a minute."
+            )
+        parts = self._replaced.setdefault(device_id, {})
+        previous = parts.get(part)
+        parts[part] = {
+            "at": int(datetime.now(UTC).timestamp()),
+            "counters": dict(counters),
+            "previous": {k: previous[k] for k in ("at", "counters")}
+            if previous
+            else None,
+        }
+        await self._async_filters_changed(device_id)
+
+    async def async_undo_filter_replaced(self, device_id: str, part: str) -> None:
+        """Take back the last replacement of a part (one step)."""
+        parts = self._replaced.get(device_id, {})
+        if part not in parts:
+            raise HomeAssistantError("There is no replacement to undo for that part")
+        if previous := parts[part].get("previous"):
+            parts[part] = {**previous, "previous": None}
+        else:
+            del parts[part]
+        await self._async_filters_changed(device_id)
+
+    async def _async_filters_changed(self, device_id: str) -> None:
+        # Another account may use the same file: only change this purifier's part.
+        stored = await self._filter_store.async_load() or {}
+        stored[device_id] = self._replaced.get(device_id, {})
+        await self._filter_store.async_save(stored)
+        if self.data and device_id in self.data:
+            self._update_filter_health(device_id)
+            self.async_update_listeners()
 
     @callback
     def _on_local_beacon(self, device_id: str, newly_seen: bool) -> None:

@@ -7,9 +7,11 @@ from datetime import UTC, date, time
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -648,3 +650,125 @@ async def test_filter_health_entities(hass: HomeAssistant, api_mock) -> None:
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(ro).state == "97"
+
+
+async def _setup_with_local_status(hass: HomeAssistant, message_id: str, **changes):
+    from custom_components.atomberg_home.local import LocalDevices
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=DATA, unique_id="x", options={"local_udp": True}
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    await _local_status(hass, entry, message_id, **changes)
+    return entry
+
+
+async def _local_status(hass: HomeAssistant, entry, message_id: str, **changes) -> None:
+    msg = '{"device_id":"%s","message_id":"%s","state_string":"%s"}' % (
+        DEV,
+        message_id,
+        _w2_state_string(**changes),
+    )
+    entry.runtime_data.local.handle(msg.encode().hex().encode(), "192.0.2.149")
+    await hass.async_block_till_done()
+
+
+async def test_filter_replaced_button(hass: HomeAssistant, api_mock) -> None:
+    entry = await _setup_with_local_status(hass, "b1")
+    pre = _eid(hass, "sensor", DEV, "health_pre_filter")
+    sediment = _eid(hass, "sensor", DEV, "health_sediment_filter")
+    assert hass.states.get(pre).state == "92"
+    assert hass.states.get(pre).attributes["replaced_at"] is None
+
+    with patch.object(entry.runtime_data.local, "send") as send:
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": _eid(hass, "button", DEV, "replaced_pre_filter")},
+            blocking=True,
+        )
+    send.assert_not_called()  # nothing goes to the purifier
+    assert not _calls(api_mock, "send_command")
+    assert hass.states.get(pre).state == "100"
+    assert hass.states.get(pre).attributes["replaced_at"]
+    # Only that part changes, even though the pre-filters share a counter.
+    assert hass.states.get(sediment).state == "92"
+
+    # 2500 more litres: 10% of its life used since the replacement.
+    await _local_status(hass, entry, "b2", _40="4600429")
+    assert hass.states.get(pre).state == "90"
+    assert hass.states.get(sediment).state == "82"
+
+
+async def test_filter_replaced_survives_restart(
+    hass: HomeAssistant, api_mock, hass_storage
+) -> None:
+    entry = await _setup_with_local_status(hass, "c1")
+    # A purifier from another account, saved after this one was set up.
+    hass_storage["atomberg_home.filter_replacements"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": "atomberg_home.filter_replacements",
+        "data": {"other": {"pump": {"at": 1, "counters": {}, "previous": None}}},
+    }
+    await entry.runtime_data.async_filter_replaced(DEV, "alkaliser")
+    stored = hass_storage["atomberg_home.filter_replacements"]["data"]
+    assert "pump" in stored["other"]
+    assert stored[DEV]["alkaliser"]["counters"]["19"] == 1555062
+
+    # Removing and adding the integration again keeps it too.
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    await _setup_with_local_status(hass, "c2")
+    assert hass.states.get(_eid(hass, "sensor", DEV, "health_alkaliser")).state == "100"
+
+
+async def test_reset_filter_service_and_undo(hass: HomeAssistant, api_mock) -> None:
+    entry = await _setup_with_local_status(hass, "d1")
+    sensor = _eid(hass, "sensor", DEV, "health_uf_membrane")
+    purifier = er.async_get(hass).async_get(sensor).device_id
+    lock = er.async_get(hass).async_get(_eid(hass, "sensor", LOCK, "battery")).device_id
+
+    async def reset(device: str = purifier, **extra) -> None:
+        await hass.services.async_call(
+            DOMAIN,
+            "reset_filter",
+            {"device_id": device, "part": "uf_membrane", **extra},
+            blocking=True,
+        )
+
+    with pytest.raises(HomeAssistantError):
+        await reset(undo=True)  # nothing to undo
+    with pytest.raises(HomeAssistantError):
+        await reset(device=lock)
+    await reset()
+    assert hass.states.get(sensor).state == "100"
+    await _local_status(hass, entry, "d2", _25="1979045")  # +1200 L = 10%
+    assert hass.states.get(sensor).state == "90"
+    await reset()  # pressed by mistake
+    assert hass.states.get(sensor).state == "100"
+    await reset(undo=True)
+    assert hass.states.get(sensor).state == "90"
+    await reset(undo=True)
+    assert hass.states.get(sensor).state == "84"  # original: 1979 of 12000 L
+
+
+async def test_filter_replaced_needs_a_local_status(
+    hass: HomeAssistant, api_mock
+) -> None:
+    from custom_components.atomberg_home.local import LocalDevices
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=DATA, unique_id="x", options={"local_udp": True}
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    button = _eid(hass, "button", DEV, "replaced_pump")
+    assert hass.states.get(button).state == "unavailable"
+    with pytest.raises(HomeAssistantError):
+        await entry.runtime_data.async_filter_replaced(DEV, "pump")

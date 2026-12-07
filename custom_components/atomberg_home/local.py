@@ -68,37 +68,65 @@ LIFE_UV_S = 21_600_000  # 6000 h
 LIFE_PUMP_S = 7_200_000  # 2000 h
 
 
-def purifier_filter_health(vals: list[int | float | None]) -> dict[str, int]:
+# state_string positions that count usage: mL, or seconds for UV (26) and pump (27).
+_DISPENSED, _RO, _UF, _UV, _PUMP, _TOTAL_SCALED, _RO_SCALED = 19, 24, 25, 26, 27, 40, 44
+COUNTERS = (_DISPENSED, _RO, _UF, _UV, _PUMP, _TOTAL_SCALED, _RO_SCALED)
+
+Counters = dict[str, float]  # position (as text, so it survives JSON) -> value
+
+# Part -> rated life, in the unit of its counter
+FILTER_LIFE: dict[str, float] = {
+    "pre_filter": LIFE_PRE_FILTERS_L * 1000,
+    "sediment_filter": LIFE_PRE_FILTERS_L * 1000,
+    "pre_carbon_filter": LIFE_PRE_FILTERS_L * 1000,
+    "ro_membrane": LIFE_RO_L * 1000,
+    "uf_membrane": LIFE_UF_L * 1000,
+    "uv_lamp": LIFE_UV_S,
+    "pump": LIFE_PUMP_S,
+    "alkaliser": LIFE_ALKALISER_L * 1000,
+}
+
+
+def _used(part: str, counters: Counters, scaled: bool) -> float | None:
+    """Usage that counts against a part's life."""
+    if part in ("pre_filter", "sediment_filter", "pre_carbon_filter"):
+        if scaled:
+            return counters.get(str(_TOTAL_SCALED))
+        ro, uf = counters.get(str(_RO)), counters.get(str(_UF))
+        return None if ro is None or uf is None else 2 * ro + uf
+    position = {
+        "ro_membrane": _RO_SCALED if scaled else _RO,
+        "uf_membrane": _UF,
+        "uv_lamp": _UV,
+        "pump": _PUMP,
+        "alkaliser": _DISPENSED,
+    }[part]
+    return counters.get(str(position))
+
+
+def purifier_filter_health(
+    counters: Counters, baselines: dict[str, Counters] | None = None
+) -> dict[str, int]:
     """Remaining life in percent, calculated like the Atomberg Home app does.
 
     Checked against all eight values in the app on a W2 (2026-12-07). The app
     rounds up. Below 85% (pre-filters) or 50% (RO, UF) it also mixes in flow
     measurements, which this does not.
+
+    baselines: the counters at the time a part was replaced. The purifier's
+    counters never reset, so usage since then is the difference.
     """
-    dispensed, ro, uf = vals[19], vals[24], vals[25]
-    uv_s, pump_s = vals[26], vals[27]
-    total_scaled, ro_scaled = vals[40], vals[44]
-    if total_scaled is not None and total_scaled / 1000 > 100:
-        pre_used, ro_used = total_scaled, ro_scaled
-    else:  # new unit: the TDS-scaled counters are not meaningful yet
-        pre_used = None if ro is None or uf is None else 2 * ro + uf
-        ro_used = ro
-
-    def left(used_ml: int | float | None, life_l: int) -> int | None:
-        return None if used_ml is None else _percent_left(used_ml / 1000, life_l)
-
-    pre = left(pre_used, LIFE_PRE_FILTERS_L)
-    health = {
-        "pre_filter": pre,
-        "sediment_filter": pre,
-        "pre_carbon_filter": pre,
-        "ro_membrane": left(ro_used, LIFE_RO_L),
-        "uf_membrane": left(uf, LIFE_UF_L),
-        "uv_lamp": None if uv_s is None else _percent_left(uv_s, LIFE_UV_S),
-        "pump": None if pump_s is None else _percent_left(pump_s, LIFE_PUMP_S),
-        "alkaliser": left(dispensed, LIFE_ALKALISER_L),
-    }
-    return {k: v for k, v in health.items() if v is not None}
+    # On a new unit the TDS-scaled counters are not meaningful yet.
+    scaled = counters.get(str(_TOTAL_SCALED), 0) / 1000 > 100
+    health: dict[str, int] = {}
+    for part, life in FILTER_LIFE.items():
+        used = _used(part, counters, scaled)
+        if used is None:
+            continue
+        if baseline := (baselines or {}).get(part):
+            used -= _used(part, baseline, scaled) or 0
+        health[part] = _percent_left(used, life)
+    return health
 
 
 def _percent_left(used: float, life: float) -> int:
@@ -125,7 +153,9 @@ def decode_purifier_state(state_string: str) -> dict[str, Any]:
         out["local_lifetime_liters"] = round(vals[19] / 1000, 1)
     if vals[29] is not None:
         out["local_tank_level_liters"] = round(vals[29] / 1000, 2)
-    out["local_filter_health"] = purifier_filter_health(vals)
+    counters = {str(i): vals[i] for i in COUNTERS if vals[i] is not None}
+    out["local_counters"] = counters
+    out["local_filter_health"] = purifier_filter_health(counters)
     if vals[16] is not None and vals[44] is not None:
         out["local_water_saved_liters"] = round(
             (3 * vals[16] + 1.5 * vals[44]) / 1000, 2

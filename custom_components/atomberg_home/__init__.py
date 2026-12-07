@@ -19,8 +19,15 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import AtombergApi
-from .const import CONF_API_KEY, CONF_REFRESH_TOKEN, DEVICE_TYPE_LOCK, DOMAIN
+from .const import (
+    CONF_API_KEY,
+    CONF_REFRESH_TOKEN,
+    DEVICE_TYPE_LOCK,
+    DEVICE_TYPE_PURIFIER,
+    DOMAIN,
+)
 from .coordinator import AtombergConfigEntry, AtombergCoordinator, token_from_entry
+from .local import FILTER_LIFE
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -45,41 +52,53 @@ PIN_SCHEMA = vol.Schema(
     }
 )
 
+SERVICE_RESET_FILTER = "reset_filter"
+RESET_FILTER_SCHEMA = vol.Schema(
+    {
+        vol.Required("device_id"): cv.string,
+        vol.Required("part"): vol.In(list(FILTER_LIFE)),
+        vol.Optional("undo", default=False): cv.boolean,
+    }
+)
+
+
+def _find_device(
+    hass: HomeAssistant, ha_device_id: str
+) -> tuple[AtombergCoordinator, str]:
+    """Home Assistant device id -> (coordinator, Atomberg device id)."""
+    device = dr.async_get(hass).async_get(ha_device_id)
+    atomberg_id = next(
+        (i[1] for i in (device.identifiers if device else ()) if i[0] == DOMAIN), ""
+    )
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        if atomberg_id in entry.runtime_data.devices:
+            return entry.runtime_data, atomberg_id
+    raise ServiceValidationError("Unknown Atomberg device")
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def create_guest_pin(call: ServiceCall) -> ServiceResponse:
-        device = dr.async_get(hass).async_get(call.data["device_id"])
-        atomberg_id = next(
-            (i[1] for i in (device.identifiers if device else ()) if i[0] == DOMAIN),
-            None,
-        )
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-            coordinator: AtombergCoordinator = entry.runtime_data
-            info = coordinator.devices.get(atomberg_id or "")
-            if not info:
-                continue
-            if info.get("device_type") != DEVICE_TYPE_LOCK:
-                raise ServiceValidationError(
-                    "That device is not an Atomberg smart lock"
-                )
-            start: datetime | None = call.data.get("start")
-            end: datetime | None = call.data.get("end")
-            if info.get("series") != "G1" and not (start and end):
-                raise ServiceValidationError(
-                    "This lock needs a start and end time for the guest PIN"
-                )
-            data = await coordinator.async_lock_pin(
-                atomberg_id,
-                int(start.timestamp()) if start else None,
-                int(end.timestamp()) if end else None,
+        coordinator, atomberg_id = _find_device(hass, call.data["device_id"])
+        info = coordinator.devices[atomberg_id]
+        if info.get("device_type") != DEVICE_TYPE_LOCK:
+            raise ServiceValidationError("That device is not an Atomberg smart lock")
+        start: datetime | None = call.data.get("start")
+        end: datetime | None = call.data.get("end")
+        if info.get("series") != "G1" and not (start and end):
+            raise ServiceValidationError(
+                "This lock needs a start and end time for the guest PIN"
             )
-            return {
-                "pin": data.get("otp"),
-                "valid_from": data.get("validStartTime"),
-                "valid_until": data.get("validEndTime"),
-                "raw": data,
-            }
-        raise ServiceValidationError("Unknown Atomberg device")
+        data = await coordinator.async_lock_pin(
+            atomberg_id,
+            int(start.timestamp()) if start else None,
+            int(end.timestamp()) if end else None,
+        )
+        return {
+            "pin": data.get("otp"),
+            "valid_from": data.get("validStartTime"),
+            "valid_until": data.get("validEndTime"),
+            "raw": data,
+        }
 
     hass.services.async_register(
         DOMAIN,
@@ -87,6 +106,19 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         create_guest_pin,
         schema=PIN_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+
+    async def reset_filter(call: ServiceCall) -> None:
+        coordinator, device_id = _find_device(hass, call.data["device_id"])
+        if coordinator.devices[device_id].get("device_type") != DEVICE_TYPE_PURIFIER:
+            raise ServiceValidationError("That device is not an Atomberg purifier")
+        if call.data["undo"]:
+            await coordinator.async_undo_filter_replaced(device_id, call.data["part"])
+        else:
+            await coordinator.async_filter_replaced(device_id, call.data["part"])
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_RESET_FILTER, reset_filter, schema=RESET_FILTER_SCHEMA
     )
     return True
 

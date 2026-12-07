@@ -310,4 +310,10 @@ class AtombergSensor(AtombergEntity, SensorEntity):
         p = self.purifier
         if p and self.entity_description.attrs_fn:
             return self.entity_description.attrs_fn(p)
+        key = self.entity_description.key
+        if key.startswith("health_"):
+            replaced = self.coordinator.filter_replaced_at(
+                self._device_id, key.removeprefix("health_")
+            )
+            return {"replaced_at": replaced.isoformat() if replaced else None}
         return None
