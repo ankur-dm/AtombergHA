@@ -12,6 +12,8 @@ A Home Assistant custom integration for **Atomberg** smart home devices:
 - **Smart ceiling fans** (for example Renesa): speed, sleep mode, timer, light, colour, reverse and buzzer, depending on the model.
 - **Smart locks** (G1, Azhero SL1): battery, unlock count, settings and one-time guest PINs.
 
+<img src="images/device-page.png" alt="Intellon W2 purifier device page in Home Assistant: purification and fallback mode controls, filter health, TDS and fault sensors" width="640">
+
 It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com) and, where available, your **local network**, which is faster and costs no API quota.
 
 > **Unofficial.** This project is not made, endorsed or supported by Atomberg. "Atomberg" is a trademark of its owner. Use at your own risk.
