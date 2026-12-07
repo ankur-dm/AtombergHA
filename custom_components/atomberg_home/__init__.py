@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+import logging
+from pathlib import Path
 
 import voluptuous as vol
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import (
     HomeAssistant,
@@ -28,6 +31,11 @@ from .const import (
 )
 from .coordinator import AtombergConfigEntry, AtombergCoordinator, token_from_entry
 from .local import FILTER_LIFE
+
+_LOGGER = logging.getLogger(__name__)
+
+CARDS_FILE = Path(__file__).parent / "frontend" / "atomberg-cards.js"
+CARDS_URL = f"/{DOMAIN}/atomberg-cards.js"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -76,7 +84,28 @@ def _find_device(
     raise ServiceValidationError("Unknown Atomberg device")
 
 
+async def _async_register_cards(hass: HomeAssistant) -> None:
+    """Serve the bundled dashboard cards and load them in every dashboard."""
+    if hass.http is None or "frontend" not in hass.config.components:
+        return
+    from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
+    from homeassistant.loader import async_get_integration  # noqa: PLC0415
+
+    version = (await async_get_integration(hass, DOMAIN)).version
+
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARDS_URL, str(CARDS_FILE), cache_headers=False)]
+    )
+    # The version in the URL makes browsers fetch the new file after an update.
+    add_extra_js_url(hass, f"{CARDS_URL}?v={version}")
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    try:
+        await _async_register_cards(hass)
+    except Exception:  # noqa: BLE001 - the cards are optional
+        _LOGGER.warning("Could not register the Atomberg dashboard cards", exc_info=True)
+
     async def create_guest_pin(call: ServiceCall) -> ServiceResponse:
         coordinator, atomberg_id = _find_device(hass, call.data["device_id"])
         info = coordinator.devices[atomberg_id]

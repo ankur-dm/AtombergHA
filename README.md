@@ -26,6 +26,7 @@ It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Configuration](#configuration)
+- [Dashboard cards](#dashboard-cards)
 - [Entities](#entities)
 - [Services](#services)
 - [Local network (UDP)](#local-network-udp)
@@ -99,6 +100,27 @@ Or by hand:
 | State poll interval | 20 min | Minimum 15 min. One call covers all devices. |
 | Usage stats interval | 6 h | Water saved, UV runtime, fan energy and runtime. |
 | Use the local network | On | Listens on UDP 5625 for fans and purifiers. Needed for *Skip flow check* and *Lifetime water consumption*. |
+
+## Dashboard cards
+
+The integration comes with three cards, which load automatically: there's nothing extra to install. Add them from **Edit dashboard → Add card**, and search for *Atomberg*.
+
+<img src="images/cards.png" alt="Atomberg purifier, fan and lock cards" width="900">
+
+| Card | Shows |
+|---|---|
+| `custom:atomberg-purifier-card` | Input and output TDS, a tank that fills and ripples with the water level, the mode, faults. **Controls** tab: modes, TDS threshold, skip flow check, sleep. **Insights** tab: filter health, usage, health checks. |
+| `custom:atomberg-fan-card` | A fan that spins at its speed, power, speeds 1-6 and sleep, timer, reverse, buzzer. **Light** tab: on/off, brightness, colour. **Insights** tab: energy and runtime. |
+| `custom:atomberg-lock-card` | Battery ring, unlock count, auto-lock, passage and child lock. *Create PIN* needs two taps. |
+
+```yaml
+type: custom:atomberg-purifier-card
+device: 0123456789abcdef0123456789abcdef   # optional: the first purifier if left out
+name: Kitchen purifier                     # optional
+tank_capacity: 8                           # optional, litres (Intellon: 8)
+```
+
+The tank level and the *Local* badge need the local network option. The cards are unofficial and use their own artwork, not Atomberg's.
 
 ## Entities
 
