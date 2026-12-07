@@ -19,6 +19,7 @@ import asyncio
 import binascii
 import json
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -58,6 +59,52 @@ def _num(text: str) -> int | float | None:
     return int(f) if f.is_integer() else f
 
 
+# Rated life used for the health percentages: litres, or seconds for UV and pump.
+LIFE_PRE_FILTERS_L = 25_000
+LIFE_RO_L = 12_500
+LIFE_UF_L = 12_000
+LIFE_ALKALISER_L = 12_500
+LIFE_UV_S = 21_600_000  # 6000 h
+LIFE_PUMP_S = 7_200_000  # 2000 h
+
+
+def purifier_filter_health(vals: list[int | float | None]) -> dict[str, int]:
+    """Remaining life in percent, calculated like the Atomberg Home app does.
+
+    Checked against all eight values in the app on a W2 (2026-12-07). The app
+    rounds up. Below 85% (pre-filters) or 50% (RO, UF) it also mixes in flow
+    measurements, which this does not.
+    """
+    dispensed, ro, uf = vals[19], vals[24], vals[25]
+    uv_s, pump_s = vals[26], vals[27]
+    total_scaled, ro_scaled = vals[40], vals[44]
+    if total_scaled is not None and total_scaled / 1000 > 100:
+        pre_used, ro_used = total_scaled, ro_scaled
+    else:  # new unit: the TDS-scaled counters are not meaningful yet
+        pre_used = None if ro is None or uf is None else 2 * ro + uf
+        ro_used = ro
+
+    def left(used_ml: int | float | None, life_l: int) -> int | None:
+        return None if used_ml is None else _percent_left(used_ml / 1000, life_l)
+
+    pre = left(pre_used, LIFE_PRE_FILTERS_L)
+    health = {
+        "pre_filter": pre,
+        "sediment_filter": pre,
+        "pre_carbon_filter": pre,
+        "ro_membrane": left(ro_used, LIFE_RO_L),
+        "uf_membrane": left(uf, LIFE_UF_L),
+        "uv_lamp": None if uv_s is None else _percent_left(uv_s, LIFE_UV_S),
+        "pump": None if pump_s is None else _percent_left(pump_s, LIFE_PUMP_S),
+        "alkaliser": left(dispensed, LIFE_ALKALISER_L),
+    }
+    return {k: v for k, v in health.items() if v is not None}
+
+
+def _percent_left(used: float, life: float) -> int:
+    return min(100, max(0, math.ceil((1 - used / life) * 100)))
+
+
 def decode_purifier_state(state_string: str) -> dict[str, Any]:
     """Decode a purifier state_string (comma list of ~61 numbers)."""
     if not isinstance(state_string, str):
@@ -76,6 +123,9 @@ def decode_purifier_state(state_string: str) -> dict[str, Any]:
         out["local_uv_runtime_hours"] = round(vals[26] / 3600, 1)
     if len(vals) > 19 and vals[19] is not None:
         out["local_lifetime_liters"] = round(vals[19] / 1000, 1)
+    if vals[29] is not None:
+        out["local_tank_level_liters"] = round(vals[29] / 1000, 2)
+    out["local_filter_health"] = purifier_filter_health(vals)
     if vals[16] is not None and vals[44] is not None:
         out["local_water_saved_liters"] = round(
             (3 * vals[16] + 1.5 * vals[44]) / 1000, 2

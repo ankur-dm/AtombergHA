@@ -108,6 +108,8 @@ Entity names follow the device name in the Atomberg app, for example `sensor.kit
 | Sensor | Water saved | L. Local value when available, otherwise the API's. |
 | Sensor | UV lamp runtime | h. Local value when available, otherwise the API's. |
 | Sensor | Lifetime water consumption | L, local network only |
+| Sensor | Tank level | L, local network only. The purifier's own estimate. |
+| Sensor | Pre-filter, Inline sediment filter, Pre-carbon filter, RO membrane, UF membrane, UV lamp, Pump and Alkaliser health | %, local network only (see [Filter health](#filter-health)) |
 | Sensor | Last report | Diagnostic |
 | Binary sensor | Online, Filter choked, Valve fault, System problem, No inlet water, Tank full | |
 | Select | Purification mode, Fallback mode | |
@@ -117,6 +119,23 @@ Entity names follow the device name in the Atomberg app, for example `sensor.kit
 | Time | Sleep window start, Sleep window end | In your Home Assistant time zone |
 
 **Litres per day:** add a *Utility meter* helper with a daily cycle on *Lifetime water consumption*. It counts from the day you create it.
+
+#### Filter health
+
+The percentages are calculated from the purifier's own counters, the same way the Atomberg Home app does it. On the W2 we tested, all eight matched the app.
+
+| Part | Rated life |
+|---|---|
+| Pre-filter, inline sediment filter, pre-carbon filter | 25,000 L (adjusted for water quality by the purifier) |
+| RO membrane | 12,500 L (adjusted for water quality by the purifier) |
+| UF membrane | 12,000 L |
+| Alkaliser | 12,500 L |
+| UV lamp | 6,000 h |
+| Pump | 2,000 h |
+
+- **They are estimates from usage, not measurements.** Follow the *Filter choked* sensor and the Atomberg app if they disagree.
+- **Worn filters may differ from the app.** Below 85% for the three pre-filters, and below 50% for the RO and UF membranes, the app also mixes in flow measurements. This integration doesn't.
+- **After you replace a filter**, its percentage doesn't go back to 100% here, because the purifier's counters keep running.
 
 ### Ceiling fan
 
@@ -164,7 +183,7 @@ The response contains `pin`, `valid_from`, `valid_until` and `raw`. A G1 PIN is 
 Atomberg devices broadcast on UDP **5625**: a short beacon about once a second, and their state after every change. They accept commands on UDP **5600**. Atomberg documents this for fans. Intellon purifiers use the same transport, which we observed and tested on a W2.
 
 - **Fans:** commands go over the LAN when the fan has been heard, and through the cloud otherwise. State updates arrive instantly.
-- **Purifiers:** the broadcast carries 61 values. The integration decodes mode, TDS, fallback mode, TDS threshold, skip flow check, UV runtime, lifetime consumption and water saved.
+- **Purifiers:** the broadcast carries 61 values. The integration decodes mode, TDS, fallback mode, TDS threshold, skip flow check, UV runtime, lifetime consumption, water saved, tank level and filter health.
 - **Asking for the status:** purifiers only broadcast their full status after a command, and no read command is known. When a purifier appears on the network, or hasn't sent a status for 15 minutes, the integration resends the TDS threshold it already has. This changes nothing and triggers the broadcast.
 - **Skip flow check** (`bypass_water_check`) is not in Atomberg's public API, which answers HTTP 400 for series W2. It therefore only works locally. The switch shows as *unavailable* until the purifier has been heard on your network.
 
@@ -225,7 +244,7 @@ logger:
 
 ## Known limitations
 
-- **Filter health percentages** shown in the Atomberg app aren't available yet. The app calculates them itself and the formula isn't known.
+- **Filter health** doesn't reset after you replace a filter, and can differ from the app for worn filters. See [Filter health](#filter-health).
 - Lock control (lock and unlock) isn't offered by the public API.
 - Purifier local decoding is verified on series W2 only.
 - Polling is cloud-based. Fan and purifier state update instantly only when local networking works.

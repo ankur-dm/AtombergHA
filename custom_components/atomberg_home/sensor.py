@@ -68,6 +68,30 @@ class AtombergSensorDescription(SensorEntityDescription):
     local: bool = False
 
 
+# Part in state["local_filter_health"] -> icon
+HEALTH_PARTS = {
+    "pre_filter": "mdi:filter-outline",
+    "sediment_filter": "mdi:filter-outline",
+    "pre_carbon_filter": "mdi:filter-outline",
+    "ro_membrane": "mdi:filter-variant",
+    "uf_membrane": "mdi:filter-variant",
+    "uv_lamp": "mdi:lightbulb-fluorescent-tube-outline",
+    "pump": "mdi:pump",
+    "alkaliser": "mdi:bottle-tonic-outline",
+}
+
+
+def _health_sensor(part: str, icon: str) -> AtombergSensorDescription:
+    return AtombergSensorDescription(
+        key=f"health_{part}",
+        icon=icon,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        local=True,
+        value_fn=lambda p: (p.state.get("local_filter_health") or {}).get(part),
+    )
+
+
 PURIFIER_SENSORS: tuple[AtombergSensorDescription, ...] = (
     AtombergSensorDescription(
         key="input_tds",
@@ -130,6 +154,16 @@ PURIFIER_SENSORS: tuple[AtombergSensorDescription, ...] = (
         local=True,
         value_fn=lambda p: p.state.get("local_lifetime_liters"),
     ),
+    AtombergSensorDescription(
+        key="tank_level",
+        device_class=SensorDeviceClass.VOLUME_STORAGE,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        local=True,
+        value_fn=lambda p: p.state.get("local_tank_level_liters"),
+    ),
+    *(_health_sensor(part, icon) for part, icon in HEALTH_PARTS.items()),
 )
 
 COMMON_SENSORS: tuple[AtombergSensorDescription, ...] = (

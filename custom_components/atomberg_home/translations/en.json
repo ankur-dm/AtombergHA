@@ -125,6 +125,33 @@
       },
       "lifetime_consumption": {
         "name": "Lifetime water consumption"
+      },
+      "tank_level": {
+        "name": "Tank level"
+      },
+      "health_pre_filter": {
+        "name": "Pre-filter health"
+      },
+      "health_sediment_filter": {
+        "name": "Inline sediment filter health"
+      },
+      "health_pre_carbon_filter": {
+        "name": "Pre-carbon filter health"
+      },
+      "health_ro_membrane": {
+        "name": "RO membrane health"
+      },
+      "health_uf_membrane": {
+        "name": "UF membrane health"
+      },
+      "health_uv_lamp": {
+        "name": "UV lamp health"
+      },
+      "health_pump": {
+        "name": "Pump health"
+      },
+      "health_alkaliser": {
+        "name": "Alkaliser health"
       }
     },
     "binary_sensor": {

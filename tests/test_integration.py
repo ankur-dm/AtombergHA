@@ -563,3 +563,88 @@ async def test_purifier_heard_before_first_poll(hass: HomeAssistant, api_mock) -
         await hass.async_block_till_done()
     entry.runtime_data.local.handle(f"{DEV}_W2".encode(), "192.0.2.149")
     assert sent == [b'{"tds_threshold": 180}']
+
+
+# Counters read from a real W2; the app showed the percentages below that day.
+_W2_COUNTERS = {
+    16: "846206.75",
+    19: "1555062",
+    24: "775670",
+    25: "779045",
+    26: "143650",
+    27: "82648",
+    29: "7844",
+    40: "2100429.00",
+    44: "441197.81",
+}
+
+
+def _w2_state_string(**changes: str) -> str:
+    vals = ["0"] * 61
+    for idx, value in {
+        **_W2_COUNTERS,
+        **{int(k[1:]): v for k, v in changes.items()},
+    }.items():
+        vals[idx] = value
+    return ",".join(vals)
+
+
+def test_filter_health_matches_the_app() -> None:
+    from custom_components.atomberg_home.local import decode_purifier_state
+
+    state = decode_purifier_state(_w2_state_string())
+    assert state["local_filter_health"] == {
+        "pre_filter": 92,
+        "sediment_filter": 92,
+        "pre_carbon_filter": 92,
+        "ro_membrane": 97,
+        "uf_membrane": 94,
+        "uv_lamp": 100,
+        "pump": 99,
+        "alkaliser": 88,
+    }
+    assert state["local_tank_level_liters"] == 7.84
+
+
+def test_filter_health_limits() -> None:
+    from custom_components.atomberg_home.local import decode_purifier_state
+
+    # New unit: uses the plain RO/UF counters until 100 scaled litres.
+    new = decode_purifier_state(
+        _w2_state_string(_40="0", _44="0", _24="500000", _25="250000")
+    )["local_filter_health"]
+    assert new["pre_filter"] == 95  # (2 * 500 + 250) / 25000
+    assert new["ro_membrane"] == 96  # 500 / 12500
+    # Worn out: never below zero.
+    worn = decode_purifier_state(_w2_state_string(_19="99000000"))
+    assert worn["local_filter_health"]["alkaliser"] == 0
+    # A value the purifier didn't send is left out, not shown as 0 or 100.
+    missing = decode_purifier_state(_w2_state_string(_27="?"))
+    assert "pump" not in missing["local_filter_health"]
+
+
+async def test_filter_health_entities(hass: HomeAssistant, api_mock) -> None:
+    from custom_components.atomberg_home.local import LocalDevices
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=DATA, unique_id="x", options={"local_udp": True}
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    ro = _eid(hass, "sensor", DEV, "health_ro_membrane")
+    assert hass.states.get(ro).state == "unknown"
+    msg = '{"device_id":"%s","message_id":"h1","state_string":"%s"}' % (
+        DEV,
+        _w2_state_string(),
+    )
+    coordinator.local.handle(msg.encode().hex().encode(), "192.0.2.149")
+    await hass.async_block_till_done()
+    assert hass.states.get(ro).state == "97"
+    assert hass.states.get(_eid(hass, "sensor", DEV, "tank_level")).state == "7.84"
+    # A cloud poll must not wipe them.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(ro).state == "97"
