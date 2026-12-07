@@ -1,3 +1,5 @@
+<img src="custom_components/atomberg_home/brand/icon.png" alt="" width="96">
+
 # Unofficial Atomberg integration for Home Assistant
 
 [![Validate](https://github.com/ankur-dm/Unofficial-AtombergHA/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/ankur-dm/Unofficial-AtombergHA/actions/workflows/validate.yml)
