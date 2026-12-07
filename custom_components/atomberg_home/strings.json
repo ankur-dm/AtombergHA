@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Polling",
-        "description": "Each poll uses one API call for all devices. Keep total use under 100 calls a day, including commands. Fans on your network are updated and controlled over local UDP, which uses no quota.",
+        "description": "Each poll uses one API call for all devices. Keep total use under 100 calls a day, including commands. Fans and purifiers on your network are also updated over local UDP, which uses no quota.",
         "data": {
           "scan_interval": "State poll interval (minutes)",
           "analytics_interval": "Usage stats poll interval (hours)",

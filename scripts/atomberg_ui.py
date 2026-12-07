@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local web UI to test the Atomberg Intellon API client (no Home Assistant needed).
+"""Local web UI to test the Atomberg Home API client (no Home Assistant needed).
 
     python scripts/atomberg_ui.py          # then open http://127.0.0.1:8765
 

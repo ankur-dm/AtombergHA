@@ -1,12 +1,14 @@
 {
   "domain": "atomberg_home",
   "name": "Atomberg Home",
-  "codeowners": ["@ankur-dm"],
+  "codeowners": [
+    "@ankur-dm"
+  ],
   "config_flow": true,
-  "documentation": "https://github.com/ankur-dm/ha-atomberg-home",
+  "documentation": "https://github.com/ankur-dm/Unofficial-AtombergHA",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/ankur-dm/ha-atomberg-home/issues",
+  "issue_tracker": "https://github.com/ankur-dm/Unofficial-AtombergHA/issues",
   "requirements": [],
   "version": "0.1.0"
 }

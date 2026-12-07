@@ -1,77 +1,260 @@
-# Atomberg Intellon Water Purifier for Home Assistant
+# Unofficial Atomberg integration for Home Assistant
 
-A Home Assistant custom integration for the **Atomberg Intellon** smart water purifier (series W2). It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com).
+[![Validate](https://github.com/ankur-dm/Unofficial-AtombergHA/actions/workflows/validate.yml/badge.svg)](https://github.com/ankur-dm/Unofficial-AtombergHA/actions/workflows/validate.yml)
+[![Release](https://img.shields.io/github/v/release/ankur-dm/Unofficial-AtombergHA?sort=semver)](https://github.com/ankur-dm/Unofficial-AtombergHA/releases)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 
-This is an unofficial community project. It is not made or supported by Atomberg.
+A Home Assistant custom integration for **Atomberg** smart home devices:
 
-## What you get
+- **Intellon water purifiers** (series W2): TDS, modes, faults, usage, sleep schedule and the app's *skip flow check* setting.
+- **Smart ceiling fans** (for example Renesa): speed, sleep mode, timer, light, colour, reverse and buzzer, depending on the model.
+- **Smart locks** (G1, Azhero SL1): battery, unlock count, settings and one-time guest PINs.
 
-| Platform | Entities |
-|---|---|
-| Sensor | Input TDS, Tank TDS, Current mode, Choking faults, System faults (fault codes and descriptions in attributes), Water saved (L), UV lamp runtime (h), Lifetime water consumption (L, local network only), Last report |
-| Binary sensor | Online, Filter choked, Valve fault, System problem, No inlet water, Tank full |
-| Select | Purification mode (RO only, Adaptive, TasteTune 50-100 / 75-125 / 100-150, Vacay), Fallback mode |
-| Number | TDS threshold (100-300 ppm, decides RO vs UF) |
-| Switch | Display idle sleep, Sleep window, Skip flow check (local network only) |
-| Time | Sleep window start, Sleep window end (in your HA time zone) |
+It uses Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com) and, where available, your **local network**, which is faster and costs no API quota.
 
-## Setup
+> **Unofficial.** This project is not made, endorsed or supported by Atomberg. "Atomberg" is a trademark of its owner. Use at your own risk.
 
-1. In the **Atomberg Home** app, enable **Developer Mode** and copy the **API key** and **refresh token**.
-2. Install with HACS (*Custom repositories*, add this repo URL, category *Integration*). You can also copy `custom_components/atomberg_home` into your HA `config/custom_components/` folder.
-3. Restart Home Assistant. Then go to *Settings → Devices & services → Add integration → Atomberg Intellon* and paste the two values.
+---
 
-## API quota
+## Contents
 
-The free plan allows **100 API calls per day**. Failed calls count, and the quota resets at 00:00 UTC. The integration keeps under that limit:
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Entities](#entities)
+- [Services](#services)
+- [Local network (UDP)](#local-network-udp)
+- [API quota](#api-quota)
+- [Testing without Home Assistant](#testing-without-home-assistant)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations](#known-limitations)
+- [Development](#development)
+- [Releases and versioning](#releases-and-versioning)
+- [License](#license)
 
-- It fetches the access token once a day and keeps it across restarts.
-- It reads every purifier in **one** call (`device_id=all`), every **20 minutes** by default (72 calls/day). The minimum you can set in the options is 15 minutes.
-- It reads usage stats (water saved, UV runtime) every **6 hours** (4 calls/day).
-- Commands update the state in HA straight away and don't trigger an extra poll. The next scheduled poll confirms them.
+## Features
 
-That leaves about 20 calls a day for commands. If you also use the Atomberg MCP connector or other API clients, they share the same quota.
+| | Purifier | Fan | Lock |
+|---|:-:|:-:|:-:|
+| Live state | ✅ cloud + local | ✅ cloud + local | ✅ cloud |
+| Control | ✅ | ✅ (local first) | Guest PIN |
+| Usage stats | ✅ water saved, UV runtime, lifetime litres | ✅ energy, runtime | – |
+| Works without cloud | Partly (local readings, skip flow check) | Control and state | – |
+
+- One config entry covers every Atomberg device on your account.
+- UI setup with re-authentication and an options flow.
+- The access token is cached across restarts, so restarts don't use quota.
+- Commands update Home Assistant straight away. The next poll or local broadcast confirms them.
+
+## Requirements
+
+- Home Assistant **2025.1** or newer.
+- An Atomberg account with your devices added in the **Atomberg Home** app.
+- An **API key** and **refresh token** from the app's *Developer Mode* (see below).
+- For local features: Home Assistant on the same network as your devices, able to receive UDP broadcasts. In Docker, use `network_mode: host`.
+
+## Installation
+
+### HACS (recommended)
+
+1. In HACS, open **⋮ → Custom repositories**.
+2. Add `https://github.com/ankur-dm/Unofficial-AtombergHA` with category **Integration**.
+3. Search for **Atomberg Home**, install it and restart Home Assistant.
+
+### Manual
+
+1. Download `atomberg_home.zip` from the [latest release](https://github.com/ankur-dm/Unofficial-AtombergHA/releases/latest).
+2. Unzip it into `config/custom_components/atomberg_home/`.
+3. Restart Home Assistant.
+
+## Configuration
+
+### 1. Get your API key and refresh token
+
+1. Open the **Atomberg Home** app and go to your profile or settings.
+2. Turn on **Developer Mode**.
+3. Copy the **API key** and the **refresh token**. Treat both like passwords.
+
+### 2. Add the integration
+
+**Settings → Devices & services → Add integration → Atomberg Home**, then paste both values. The integration checks them with one API call and adds every supported device on the account.
+
+### Options
+
+**Settings → Devices & services → Atomberg Home → Configure**
+
+| Option | Default | Notes |
+|---|---|---|
+| State poll interval | 20 min | Minimum 15 min. One call covers all devices. |
+| Usage stats interval | 6 h | Water saved, UV runtime, fan energy and runtime. |
+| Use the local network | On | Listens on UDP 5625 for fans and purifiers. Needed for *Skip flow check* and *Lifetime water consumption*. |
+
+## Entities
+
+Entity names follow the device name in the Atomberg app, for example `sensor.kitchen_purifier_tank_tds`.
+
+### Water purifier (Intellon W2)
+
+| Platform | Entity | Notes |
+|---|---|---|
+| Sensor | Input TDS, Tank TDS | ppm |
+| Sensor | Current mode | RO only, Adaptive, TasteTune 50-100 / 75-125 / 100-150, Vacay |
+| Sensor | Choking faults, System faults | `ok` or fault codes. Descriptions are in the attributes. |
+| Sensor | Water saved | L. Local value when available, otherwise the API's. |
+| Sensor | UV lamp runtime | h. Local value when available, otherwise the API's. |
+| Sensor | Lifetime water consumption | L, local network only |
+| Sensor | Last report | Diagnostic |
+| Binary sensor | Online, Filter choked, Valve fault, System problem, No inlet water, Tank full | |
+| Select | Purification mode, Fallback mode | |
+| Number | TDS threshold | 100-300 ppm. Decides between RO and UF. |
+| Switch | Display idle sleep, Sleep window | |
+| Switch | **Skip flow check** | Local network only (see below) |
+| Time | Sleep window start, Sleep window end | In your Home Assistant time zone |
+
+**Litres per day:** add a *Utility meter* helper with a daily cycle on *Lifetime water consumption*. It counts from the day you create it.
+
+### Ceiling fan
+
+| Platform | Entity | Notes |
+|---|---|---|
+| Fan | Fan | 6 speeds, *sleep* preset, direction (if the model supports reverse) |
+| Light | Light | On/off, plus brightness and warm / daylight / cool where supported |
+| Select | Timer | Off, 1 h, 2 h, 3 h, 6 h |
+| Switch | Buzzer | If supported |
+| Sensor | Energy (kWh), Runtime (h), Timer remaining (min) | |
+| Binary sensor | Online | |
+
+Entities are created only for features the fan model reports.
+
+### Smart lock
+
+| Platform | Entity | Notes |
+|---|---|---|
+| Sensor | Battery, Battery reported, Unlocks, Wi-Fi firmware, Auto-lock delay, Volume | Created only if the lock reports them |
+| Binary sensor | Auto-lock, Passage mode, Child lock, Online | |
+| Button | Create guest PIN | The PIN appears in a persistent notification, never in an entity state |
+
+## Services
+
+### `atomberg_home.create_guest_pin`
+
+Creates a one-time PIN for a lock and returns it as a service response.
+
+| Field | Required | Notes |
+|---|---|---|
+| `device_id` | yes | The lock device |
+| `start`, `end` | G1: no. Azhero SL1: yes | Validity window |
+
+```yaml
+action: atomberg_home.create_guest_pin
+data:
+  device_id: 0123456789abcdef0123456789abcdef
+response_variable: guest
+```
+
+The response contains `pin`, `valid_from`, `valid_until` and `raw`. A G1 PIN is 10 digits and lasts about 15 minutes.
 
 ## Local network (UDP)
 
-With the **local network** option on (default), the integration also listens on UDP port 5625. Fans (documented by Atomberg) and Intellon purifiers (observed on a W2) broadcast their state there, and accept commands on UDP 5600. This costs no API quota.
+Atomberg devices broadcast on UDP **5625**: a short beacon about once a second, and their state after every change. They accept commands on UDP **5600**. Atomberg documents this for fans. Intellon purifiers use the same transport, which we observed and tested on a W2.
 
-For purifiers this adds:
+- **Fans:** commands go over the LAN when the fan has been heard, and through the cloud otherwise. State updates arrive instantly.
+- **Purifiers:** the broadcast carries 61 values. The integration decodes mode, TDS, fallback mode, TDS threshold, skip flow check, UV runtime, lifetime consumption and water saved.
+- **Skip flow check** (`bypass_water_check`) is not in Atomberg's public API, which answers HTTP 400 for series W2. It therefore only works locally. The switch shows as *unavailable* until the purifier has been heard on your network.
 
-- **Skip flow check** switch. Atomberg's public API rejects this setting (`bypass_water_check`, HTTP 400 for series W2), so it only works locally. It shows as unavailable until the purifier has been heard on your network.
-- **Lifetime water consumption** (L), and real-time TDS, mode, water saved and UV runtime between cloud polls.
-- For **litres per day**, add a *Utility meter* helper (daily cycle) on the lifetime consumption sensor.
+The purifier's local format is undocumented, so a firmware update could change it. Please open an issue if values look wrong.
 
-Home Assistant must receive LAN broadcasts: in Docker, use host networking. The purifier's local message format isn't documented by Atomberg, so a firmware update could change it.
+## API quota
 
-Filter health percentages (shown in the Atomberg app) aren't supported yet: the app calculates them itself and the formula isn't known.
+The free plan allows **100 API calls per day**. Failed calls count too, and the quota resets at **00:00 UTC**. With the defaults the integration uses about:
 
-## Test without Home Assistant
+| What | Calls/day |
+|---|---|
+| State for all devices, every 20 min | 72 |
+| Usage stats, every 6 h | 4 |
+| Access token, once a day | 1 |
+| **Left for commands** | **~23** |
 
-The `scripts/` folder has two standalone testers that use the same API client as the integration. They only need `aiohttp`:
+Local commands and local state updates use no quota. If you also use other API clients, such as the Atomberg MCP connector, they share the same quota. When the quota runs out, entities keep their last state and the integration retries after the reset.
+
+## Testing without Home Assistant
+
+`scripts/` has two standalone testers that use the same API client and local protocol code as the integration. They only need `aiohttp`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install aiohttp
-.venv/bin/python scripts/atomberg_ui.py                     # web UI at http://127.0.0.1:8765
 
-.venv/bin/python scripts/atomberg_cli.py summary            # decoded state + usage (3 calls)
-.venv/bin/python scripts/atomberg_cli.py set mode vacay     # send a command
-.venv/bin/python scripts/atomberg_cli.py set sleep on 23:00 06:00
-.venv/bin/python scripts/atomberg_cli.py listen --seconds 60   # local broadcasts, no quota
-.venv/bin/python scripts/atomberg_cli.py skip-flow-check off --device <purifier id>  # local only
+# Web UI at http://127.0.0.1:8765 asks for your keys and saves them to ~/.atomberg_credentials.json (mode 600)
+.venv/bin/python scripts/atomberg_ui.py
+
+# CLI
+.venv/bin/python scripts/atomberg_cli.py devices                 # 1 call
+.venv/bin/python scripts/atomberg_cli.py summary                 # decoded state + usage, 3 calls
+.venv/bin/python scripts/atomberg_cli.py set mode vacay          # purifier command
+.venv/bin/python scripts/atomberg_cli.py set speed 3 --device <fan id>
+.venv/bin/python scripts/atomberg_cli.py pin --device <lock id>
+.venv/bin/python scripts/atomberg_cli.py listen --seconds 60     # local broadcasts, no quota
+.venv/bin/python scripts/atomberg_cli.py skip-flow-check off --device <purifier id>
 ```
 
-The web UI asks for your API key and refresh token on first open. It checks them with one call and saves them to `~/.atomberg_credentials.json` (mode 600). The CLI reuses that file. `ATOMBERG_API_KEY` and `ATOMBERG_REFRESH_TOKEN` env vars override it. **Keys → Delete saved keys** removes the file and the cached token.
+Every cloud command prints how many API calls it used. `--dry-run` shows the payload without sending it. The access token is cached in `~/.atomberg_token.json` for 23 hours.
 
-Every click or command uses API quota. Each tool shows how many calls it has used. The access token is cached in `~/.atomberg_token.json` for 23 hours.
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| *Invalid authentication* | Generate a new refresh token in Developer Mode, then use **Reconfigure / Re-authenticate**. |
+| Entities stop updating around midnight UTC | The daily quota is used up. Raise the poll interval in the options. |
+| *Skip flow check* is unavailable | Is the local network option on? Can Home Assistant receive broadcasts (host networking, same VLAN, firewall allows UDP 5625)? |
+| *Could not listen on port 5625* in the log | Another integration, such as a separate Atomberg fan integration, already uses that port. Turn one of them off. |
+| A fan or purifier shows *offline* | The device lost Wi-Fi or cloud access. Check it in the Atomberg app. |
+
+Debug logging:
+
+```yaml
+logger:
+  logs:
+    custom_components.atomberg_home: debug
+```
+
+## Known limitations
+
+- **Filter health percentages** shown in the Atomberg app aren't available yet. The app calculates them itself and the formula isn't known.
+- Lock control (lock and unlock) isn't offered by the public API.
+- Purifier local decoding is verified on series W2 only.
+- Polling is cloud-based. Fan and purifier state update instantly only when local networking works.
 
 ## Development
 
 ```bash
-pip install pytest-homeassistant-custom-component
-pytest
+pip install -r requirements_test.txt
+pytest -q
 ```
+
+The **Validate** workflow runs `hassfest`, the HACS action and the tests on every push and pull request.
+
+Project layout:
+
+```
+custom_components/atomberg_home/   the integration
+scripts/                           standalone CLI and web tester
+tests/                             pytest-homeassistant-custom-component tests
+```
+
+## Releases and versioning
+
+The project uses [Semantic Versioning](https://semver.org). The single source of the version is `version` in `custom_components/atomberg_home/manifest.json`.
+
+To make a release, open **Actions → Release → Run workflow** and choose `patch`, `minor` or `major`. The workflow then:
+
+1. Runs the tests.
+2. Bumps the version in `manifest.json`, commits it and tags `vX.Y.Z`.
+3. Builds `atomberg_home.zip`.
+4. Publishes a GitHub release with notes generated from the commits.
+
+Pushing a tag `vX.Y.Z` by hand also works. The workflow checks that the tag matches `manifest.json` before it publishes. HACS picks up new releases automatically.
 
 ## License
 
-MIT
+[MIT](LICENSE)
