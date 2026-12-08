@@ -898,8 +898,8 @@ async def test_local_config_flow(hass: HomeAssistant, aioclient_mock) -> None:
     assert hass.states.get(_eid(hass, "fan", FAN, "fan")) is not None
     # Cloud-only entities are left out.
     reg = er.async_get(hass)
-    assert not reg.async_get_entity_id("sensor", DOMAIN, f"{DEV}_system_faults")
-    assert not reg.async_get_entity_id("binary_sensor", DOMAIN, f"{DEV}_tank_full")
+    assert hass.states.get(_eid(hass, "binary_sensor", DEV, "filter_choke")).state == "off"
+    assert hass.states.get(_eid(hass, "sensor", DEV, "system_faults")).state == "ok"
     assert not reg.async_get_entity_id("sensor", DOMAIN, f"{FAN}_fan_energy")
 
     # Commands go straight to the device.
@@ -1015,3 +1015,62 @@ async def test_switch_to_local_while_not_loaded(
     assert entry.state is config_entries.ConfigEntryState.LOADED
     assert _eid(hass, "sensor", DEV, "tank_tds") == tds_entity
     assert hass.states.get(tds_entity).state == "48"
+
+
+def test_local_fault_decoding() -> None:
+    from custom_components.atomberg_home.local import decode_purifier_state
+
+    vals = _purifier_state_string(0).split(",")
+    vals[22] = "9"  # RO + alkaliser choked
+    vals[23] = str(1 << 14 | 1 << 15)  # no water, valve 3
+    vals[42] = "0"
+    vals[51] = "1"
+    st = decode_purifier_state(",".join(vals))
+    choking, system = st["choking_faults"], st["system_faults"]
+    assert choking["codes"] == ["RO_CHOKE", "POST_RO_CHOKE"]
+    assert choking["filter_choke"] and choking["sv_fault"]
+    assert system["codes"] == ["NO_WATER", "SV3_FAULT", "TANK_FULL"]
+    assert not system["healthy"]
+    assert st["diagnostic_faults"]["healthy"]
+
+    # Healthy, tank not full; values from bit 26 up are ignored like the app does.
+    vals[22], vals[23], vals[51] = "0", str(1 << 26), "0"
+    st = decode_purifier_state(",".join(vals))
+    assert st["choking_faults"]["healthy"] and not st["choking_faults"]["filter_choke"]
+    assert st["system_faults"]["codes"] == []
+    assert st["system_faults"]["unknown_bits"] == 1 << 26
+
+
+async def test_local_fault_entities(hass: HomeAssistant) -> None:
+    from custom_components.atomberg_home.local import LocalDevices
+
+    sent: list = []
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="local",
+        data={
+            "connection": "local",
+            "local_devices": [
+                {"device_id": DEV, "device_type": "water_purifier", "series": "W2"}
+            ],
+        },
+    )
+    entry.add_to_hass(hass)
+    with patch.object(LocalDevices, "start", _fake_lan(sent)):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    vals = _purifier_state_string(0).split(",")
+    vals[22], vals[23], vals[51] = "1", str(1 << 14), "1"
+    msg = '{"device_id":"%s","message_id":"f1","state_string":"%s"}' % (
+        DEV,
+        ",".join(vals),
+    )
+    entry.runtime_data.local.handle(msg.encode().hex().encode(), "192.0.2.149")
+    await hass.async_block_till_done()
+    state = lambda key: hass.states.get(_eid(hass, "binary_sensor", DEV, key)).state  # noqa: E731
+    assert state("filter_choke") == "on"
+    assert state("no_water") == "on"
+    assert state("tank_full") == "on"
+    assert state("system_problem") == "on"
+    assert state("valve_fault") == "off"
+    assert hass.states.get(_eid(hass, "sensor", DEV, "choking_faults")).state == "RO_CHOKE"

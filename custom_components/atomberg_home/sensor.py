@@ -116,14 +116,12 @@ PURIFIER_SENSORS: tuple[AtombergSensorDescription, ...] = (
     ),
     AtombergSensorDescription(
         key="choking_faults",
-        cloud=True,
         icon="mdi:filter-remove",
         value_fn=lambda p: _fault_state(p.state.get("choking_faults")),
         attrs_fn=lambda p: _fault_attrs(p.state.get("choking_faults")),
     ),
     AtombergSensorDescription(
         key="system_faults",
-        cloud=True,
         icon="mdi:alert-circle-outline",
         value_fn=lambda p: _fault_state(p.state.get("system_faults")),
         attrs_fn=lambda p: _fault_attrs(p.state.get("system_faults")),

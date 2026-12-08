@@ -142,6 +142,66 @@ def _percent_left(used: float, life: float) -> int:
     return min(100, max(0, math.ceil((1 - used / life) * 100)))
 
 
+# Fault bits, from the Atomberg Home app 7.7.2 (WpFaultCatalogue and the W2
+# diagnostics table agree on all entries). The app ORs positions 22
+# (choking), 23 (system) and 42 (diagnostic) and reads them with one table.
+FAULT_BITS: dict[int, tuple[str, str]] = {
+    0: ("RO_CHOKE", "RO membrane choked"),
+    1: ("UF_CHOKE", "UF filter choked"),
+    2: ("PRE_FILTER_CHOKE", "Pre-filter, sediment or pre-carbon choked, or low inlet flow"),
+    3: ("POST_RO_CHOKE", "Alkaliser and taste enhancer choked"),
+    4: ("SV1_FAULT", "Solenoid valve 1 faulty"),
+    5: ("SV2_FAULT", "Solenoid valve 2 faulty"),
+    6: ("SV4_FAULT", "Solenoid valve 4 faulty"),
+    7: ("SV5_FAULT", "Solenoid valve 5 faulty"),
+    8: ("FLOW_SENSOR", "Flow sensor faulty or no inlet water"),
+    9: ("INPUT_TDS_SENSOR", "Input TDS sensor faulty"),
+    11: ("TANK_TDS_SENSOR", "Tank TDS sensor faulty"),
+    12: ("TANK_FULL_CIRCUIT", "Tank-full indication circuit faulty"),
+    13: ("DIAGNOSTIC_SKIPPED", "Tank was full, so the diagnostic didn't run"),
+    14: ("NO_WATER", "No water coming in"),
+    15: ("SV3_FAULT", "Solenoid valve 3 faulty"),
+    16: ("UV_LAMP", "UV lamp assembly faulty"),
+    17: ("PUMP", "Pump faulty"),
+    19: ("SV1_DRIVER", "Valve 1 driver circuit faulty"),
+    20: ("SV2_DRIVER", "Valve 2 driver circuit faulty"),
+    21: ("SV3_DRIVER", "Valve 3 driver circuit faulty"),
+    22: ("SV4_DRIVER", "Valve 4 driver circuit faulty"),
+    23: ("SV5_DRIVER", "Valve 5 driver circuit faulty"),
+    24: ("PUMP_DRIVER", "Pump driver circuit faulty"),
+    25: ("UV_DRIVER", "UV driver circuit faulty"),
+}
+_KNOWN_FAULT_MASK = sum(1 << b for b in FAULT_BITS)
+_CHOKE_MASK = 0b1111  # bits 0-3
+_VALVE_MASK = sum(1 << b for b in (4, 5, 6, 7, 15))
+# The app shows no fault for values from bit 26 up.
+_FAULT_LIMIT = 1 << 26
+_CHOKING, _SYSTEM, _DIAGNOSTIC, _TANK_FULL = 22, 23, 42, 51
+
+
+def decode_faults(raw: Any, *, tank_full: bool | None = None) -> dict[str, Any] | None:
+    """A fault bitmask in the shape the cloud API uses."""
+    if not isinstance(raw, (int, float)):
+        return None
+    raw = int(raw)
+    value = 0 if raw >= _FAULT_LIMIT or raw < 0 else raw
+    bits = [b for b in sorted(FAULT_BITS) if value & (1 << b)]
+    codes = [FAULT_BITS[b][0] for b in bits]
+    descriptions = [FAULT_BITS[b][1] for b in bits]
+    if tank_full:
+        codes.append("TANK_FULL")
+        descriptions.append("Tank full")
+    return {
+        "raw": raw,
+        "healthy": not bits,
+        "codes": codes,
+        "descriptions": descriptions,
+        "filter_choke": bool(value & _CHOKE_MASK),
+        "sv_fault": bool(value & _VALVE_MASK),
+        "unknown_bits": raw & ~_KNOWN_FAULT_MASK,
+    }
+
+
 def decode_purifier_state(state_string: str) -> dict[str, Any]:
     """Decode a purifier state_string (comma list of ~61 numbers)."""
     if not isinstance(state_string, str):
@@ -162,6 +222,20 @@ def decode_purifier_state(state_string: str) -> dict[str, Any]:
         out["local_lifetime_liters"] = round(vals[19] / 1000, 1)
     if vals[29] is not None:
         out["local_tank_level_liters"] = round(vals[29] / 1000, 2)
+    if len(vals) > _TANK_FULL:
+        choking, system = vals[_CHOKING], vals[_SYSTEM]
+        full = vals[_TANK_FULL]
+        if isinstance(choking, (int, float)) and isinstance(system, (int, float)):
+            out["choking_faults"] = decode_faults(choking)
+            # Valve faults can sit in either mask; the app reads them together.
+            out["choking_faults"]["sv_fault"] = decode_faults(int(choking) | int(system))[
+                "sv_fault"
+            ]
+            out["system_faults"] = decode_faults(
+                system, tank_full=bool(full) if full is not None else None
+            )
+        if vals[_DIAGNOSTIC] is not None:
+            out["diagnostic_faults"] = decode_faults(vals[_DIAGNOSTIC])
     counters = {str(i): vals[i] for i in COUNTERS if vals[i] is not None}
     out["local_counters"] = counters
     out["local_filter_health"] = purifier_filter_health(counters)
