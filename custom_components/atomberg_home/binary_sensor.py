@@ -19,7 +19,7 @@ from .coordinator import AtombergConfigEntry, PurifierData
 from .entity import AtombergEntity
 
 # Not faults: excluded from the "system problem" summary.
-_INFO_CODES = {"TANK_FULL"}
+_INFO_CODES = {"TANK_FULL", "DIAGNOSTIC_SKIPPED"}
 
 
 def _codes(p: PurifierData, key: str) -> list[str]:
@@ -88,25 +88,21 @@ LOCK: tuple[AtombergBinaryDescription, ...] = (
 PURIFIER: tuple[AtombergBinaryDescription, ...] = (
     AtombergBinaryDescription(
         key="filter_choke",
-        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda p: _flag(p, "choking_faults", "filter_choke"),
     ),
     AtombergBinaryDescription(
         key="valve_fault",
-        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda p: _flag(p, "choking_faults", "sv_fault"),
     ),
     AtombergBinaryDescription(
         key="system_problem",
-        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=_system_problem,
     ),
     AtombergBinaryDescription(
         key="no_water",
-        cloud=True,
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda p: (
             "NO_WATER" in _codes(p, "system_faults")
@@ -116,7 +112,6 @@ PURIFIER: tuple[AtombergBinaryDescription, ...] = (
     ),
     AtombergBinaryDescription(
         key="tank_full",
-        cloud=True,
         value_fn=lambda p: (
             "TANK_FULL" in _codes(p, "system_faults")
             if isinstance(p.state.get("system_faults"), dict)

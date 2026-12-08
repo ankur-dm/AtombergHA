@@ -14,7 +14,7 @@ A Home Assistant custom integration for **Atomberg** smart home devices:
 
 <img src="images/device-page.png" alt="Intellon W2 purifier device page in Home Assistant: purification and fallback mode controls, filter health, TDS and fault sensors" width="640">
 
-Fans and purifiers can run **entirely on your local network, with no Atomberg account or API key**. Add an account (Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com)) only if you want smart locks or the cloud's fault and usage data.
+Fans and purifiers can run **entirely on your local network, with no Atomberg account or API key**. Add an account (Atomberg's official [Home Public API v2](https://developer.atomberg-iot.com)) only if you want smart locks or fan energy and runtime.
 
 > **Unofficial.** This project is not made, endorsed or supported by Atomberg. "Atomberg" is a trademark of its owner. Use at your own risk.
 
@@ -89,7 +89,7 @@ Or by hand:
 | Devices | Fans and water purifiers | Fans, water purifiers and smart locks |
 | Updates | Purifier every 30 s, fans as they change | Every 20 min (100 calls a day), plus local updates |
 | Works offline | Yes | Needs Atomberg's cloud |
-| Not available | Smart locks, fault alerts, fan energy and runtime | Nothing |
+| Not available | Smart locks, fan energy and runtime | Nothing |
 
 ### Local network (no account)
 

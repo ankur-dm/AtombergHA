@@ -69,6 +69,7 @@ LOCAL_ONLY_STATE = frozenset(
         "local_filter_health",
         "local_counters",
         "local_seen_at",
+        "diagnostic_faults",
     }
 )
 STORED_TOKEN_AT = "access_token_at"
