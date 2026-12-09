@@ -66,6 +66,7 @@ LOCAL_ONLY_STATE = frozenset(
         "local_lifetime_liters",
         "local_water_saved_liters",
         "local_tank_level_liters",
+        "filling",
         "local_filter_health",
         "local_counters",
         "local_seen_at",

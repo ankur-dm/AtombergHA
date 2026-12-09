@@ -524,7 +524,11 @@ class AtombergPurifierCard extends AtombergBaseCard {
       const dev = this.deviceId;
       this._ents = dev ? deviceEntities(this._hass, dev) : {};
       const lvl = this.level();
-      if (lvl !== undefined && this._lastLevel !== undefined && lvl > this._lastLevel + 0.001) {
+      if (this.has("filling")) {
+        // The purifier says when it is purifying into the tank.
+        clearTimeout(this._fillTimer);
+        this._filling = this.val("filling") === "on";
+      } else if (lvl !== undefined && this._lastLevel !== undefined && lvl > this._lastLevel + 0.001) {
         this._filling = true;
         clearTimeout(this._fillTimer);
         // Keep the filling look until the level stops rising for a while.

@@ -162,6 +162,7 @@ Entity names follow the device name in the Atomberg app, for example `sensor.kit
 | Sensor | Water saved | L. Local value when available, otherwise the API's. |
 | Sensor | UV lamp runtime | h. Local value when available, otherwise the API's. |
 | Sensor | Lifetime water consumption | L, local network only |
+| Binary sensor | Filling | On while the purifier is purifying into the tank. Local network only. |
 | Sensor | Tank level | L, local network only. The purifier's own estimate. |
 | Sensor | Pre-filter, Inline sediment filter, Pre-carbon filter, RO membrane, UF membrane, UV lamp, Pump and Alkaliser health | %, local network only (see [Filter health](#filter-health)) |
 | Sensor | Last report | Diagnostic |

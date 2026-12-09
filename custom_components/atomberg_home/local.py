@@ -177,6 +177,8 @@ _VALVE_MASK = sum(1 << b for b in (4, 5, 6, 7, 15))
 # The app shows no fault for values from bit 26 up.
 _FAULT_LIMIT = 1 << 26
 _CHOKING, _SYSTEM, _DIAGNOSTIC, _TANK_FULL = 22, 23, 42, 51
+# The app's WP_STATE: 0 inactive, 1 active (purifying, so the tank is filling).
+_STATE = 13
 
 
 def decode_faults(raw: Any, *, tank_full: bool | None = None) -> dict[str, Any] | None:
@@ -222,6 +224,8 @@ def decode_purifier_state(state_string: str) -> dict[str, Any]:
         out["local_lifetime_liters"] = round(vals[19] / 1000, 1)
     if vals[29] is not None:
         out["local_tank_level_liters"] = round(vals[29] / 1000, 2)
+    if vals[_STATE] is not None:
+        out["filling"] = vals[_STATE] == 1
     if len(vals) > _TANK_FULL:
         choking, system = vals[_CHOKING], vals[_SYSTEM]
         full = vals[_TANK_FULL]

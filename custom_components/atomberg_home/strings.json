@@ -211,6 +211,9 @@
       },
       "child_lock": {
         "name": "Child lock"
+      },
+      "filling": {
+        "name": "Filling"
       }
     },
     "select": {

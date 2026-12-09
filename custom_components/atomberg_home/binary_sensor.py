@@ -111,6 +111,12 @@ PURIFIER: tuple[AtombergBinaryDescription, ...] = (
         ),
     ),
     AtombergBinaryDescription(
+        key="filling",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        icon="mdi:water-plus",
+        value_fn=lambda p: p.state.get("filling"),
+    ),
+    AtombergBinaryDescription(
         key="tank_full",
         value_fn=lambda p: (
             "TANK_FULL" in _codes(p, "system_faults")

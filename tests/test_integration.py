@@ -1074,3 +1074,18 @@ async def test_local_fault_entities(hass: HomeAssistant) -> None:
     assert state("system_problem") == "on"
     assert state("valve_fault") == "off"
     assert hass.states.get(_eid(hass, "sensor", DEV, "choking_faults")).state == "RO_CHOKE"
+
+
+async def test_filling_follows_the_purifier_state(hass: HomeAssistant, api_mock) -> None:
+    """Position 13 is 1 while the purifier fills its tank (seen live on a W2)."""
+    entry = await _setup_with_local_status(hass, "f1", _13="1", _29="9295")
+    filling = _eid(hass, "binary_sensor", DEV, "filling")
+    assert hass.states.get(filling).state == "on"
+    # Over the rated 8 L: the level keeps rising while filling.
+    assert hass.states.get(_eid(hass, "sensor", DEV, "tank_level")).state == "9.29"
+    await _local_status(hass, entry, "f2", _13="0")
+    assert hass.states.get(filling).state == "off"
+    # A cloud poll must not wipe it.
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(filling).state == "off"
