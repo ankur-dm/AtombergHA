@@ -318,6 +318,9 @@
       },
       "replaced_alkaliser": {
         "name": "Alkaliser replaced"
+      },
+      "refresh": {
+        "name": "Refresh"
       }
     }
   },

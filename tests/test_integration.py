@@ -1089,3 +1089,15 @@ async def test_filling_follows_the_purifier_state(hass: HomeAssistant, api_mock)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(filling).state == "off"
+
+
+async def test_refresh_button_reads_locally(hass: HomeAssistant, api_mock) -> None:
+    entry = await _setup_with_local_status(hass, "r1")
+    button = _eid(hass, "button", DEV, "refresh")
+    assert hass.states.get(button).state != "unavailable"
+    with patch.object(entry.runtime_data.local, "send", return_value=True) as send:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": button}, blocking=True
+        )
+    send.assert_called_once_with(DEV, {"read": 1})
+    assert not _calls(api_mock, "send_command")
