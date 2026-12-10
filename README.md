@@ -144,6 +144,7 @@ type: custom:atomberg-purifier-card
 device: 0123456789abcdef0123456789abcdef   # optional: the first purifier if left out
 name: Kitchen purifier                     # optional
 tank_capacity: 8                           # optional, litres (Intellon: 8)
+fill_rate: 0.58                            # optional, L/min while filling (measured on a W2: 8 L in ~14 min)
 ```
 
 The tank level and the *Local* badge need the local network option. The cards are unofficial and use their own artwork, not Atomberg's.

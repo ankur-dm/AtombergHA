@@ -388,6 +388,11 @@ const FILTERS = [
 // Body interior used for the water: x 31..169, y 9..235.
 const TANK_TOP = 9;
 const TANK_H = 226;
+// Measured on an Intellon W2 (2026-12-10): empty to full 8 L in 13 min 54 s,
+// water flowing 16 s after the purifier reports filling.
+const FILL_RATE = 0.58; // L/min
+const FILL_DELAY_S = 16;
+const FILL_CAP = 0.97; // the estimate stops here; the purifier says when it is full
 const healthColor = (pct) =>
   pct === undefined ? "#50565d" : pct <= 10 ? "#ff7a6b" : pct <= 25 ? "#e7b54a" : "#7fd1d8";
 
@@ -492,6 +497,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
   static getConfigForm() {
     const form = super.getConfigForm();
     form.schema.push({ name: "tank_capacity", selector: { number: { min: 1, max: 30, step: 0.5, unit_of_measurement: "L" } } });
+    form.schema.push({ name: "fill_rate", selector: { number: { min: 0.1, max: 5, step: 0.01, unit_of_measurement: "L/min" } } });
     return form;
   }
 
@@ -510,13 +516,54 @@ class AtombergPurifierCard extends AtombergBaseCard {
     return v === undefined ? "–" : String(Math.round(v));
   }
 
+  cap() {
+    return Number(this._config.tank_capacity) || 8;
+  }
+
+  /** Litres per minute while filling (measured on an Intellon W2: 8 L in 13 min 54 s). */
+  rate() {
+    return Number(this._config.fill_rate) || FILL_RATE;
+  }
+
+  /**
+   * Where the water is while the purifier fills, worked out by the card.
+   * The purifier's own tank estimate can't be trusted here: after a power cut it
+   * restarts at 8 L even with an empty tank, and it runs past 8 L while filling.
+   * So the card starts from the level before the fill (or empty when that is
+   * unknown or reads full) and adds the measured fill rate since filling began.
+   * Returns { litres, fraction, remainingS } or undefined when not filling.
+   */
+  fillEstimate(now = Date.now()) {
+    if (!this._filling) return undefined;
+    const st = this.st("filling");
+    const since = st ? Date.parse(st.last_changed) : NaN;
+    const start = Number.isFinite(since) ? since : (this._fillSeen ??= now);
+    const cap = this.cap();
+    const rate = this.rate();
+    const flowMin = Math.max(0, now - start - FILL_DELAY_S * 1000) / 60000;
+    const reported = this.num("tank_level");
+    let from = reported === undefined ? 0 : reported - rate * flowMin;
+    if (from < 0 || from >= cap - 0.3) from = 0;
+    const top = cap * FILL_CAP;
+    const litres = Math.min(top, from + rate * flowMin);
+    const toFull = Math.max(0, (cap - litres) / rate) * 60 + (now < start + FILL_DELAY_S * 1000 ? (start + FILL_DELAY_S * 1000 - now) / 1000 : 0);
+    return { litres, fraction: litres / cap, rampS: Math.max(0, ((top - litres) / rate) * 60), toFullS: toFull };
+  }
+
   /** Tank fill 0..1: tank level / capacity (Intellon: 8 L), or full when the purifier says so. */
   level() {
+    const est = this.fillEstimate();
+    if (est) return est.fraction;
     if (this.val("tank_full") === "on") return 1;
     const l = this.num("tank_level");
     if (l === undefined) return undefined;
-    const cap = Number(this._config.tank_capacity) || 8;
-    return Math.max(0, Math.min(1, l / cap));
+    return Math.max(0, Math.min(1, l / this.cap()));
+  }
+
+  fillLabel(est) {
+    if (!est) return "";
+    const min = Math.ceil(est.toFullS / 60);
+    return `Filling ${est.litres.toFixed(1)} L · about ${min} min to full`;
   }
 
   _render() {
@@ -542,21 +589,50 @@ class AtombergPurifierCard extends AtombergBaseCard {
       }
       if (lvl !== undefined) this._lastLevel = lvl;
     }
+    if (!this._filling) this._fillSeen = undefined;
     const before = this._sig;
     super._render();
     if (this._sig === before) return;
     const water = this.shadowRoot.getElementById("water");
     // Not on the page yet: animate once it is (connectedCallback).
     if (!water || !this.isConnected) return;
+    const y = (f) => `translateY(${(1 - f) * TANK_H}px)`;
+    const est = this.fillEstimate();
+    clearInterval(this._fillTick);
+    if (est) {
+      // Filling: put the water where it is now, then let it rise at the real
+      // fill speed (linear) until just under full. The purifier says when it is full.
+      const top = FILL_CAP;
+      water.style.transition = "none";
+      water.style.transform = y(est.fraction);
+      water.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        water.style.transition = `transform ${est.rampS.toFixed(1)}s linear`;
+        water.style.transform = y(top);
+      });
+      this._shownLevel = est.fraction;
+      // Keep the "min to full" text current without redrawing the card.
+      this._fillTick = setInterval(() => {
+        const label = this.shadowRoot.getElementById("filltxt");
+        const e = this.fillEstimate();
+        if (label && e) label.textContent = this.fillLabel(e);
+      }, 15000);
+      return;
+    }
     const lvl = this.level() ?? 0;
     // Start where the water was last shown (empty on first load), then rise or fall to the new level.
     const from = this._shownLevel ?? 0;
-    water.style.transform = `translateY(${(1 - from) * TANK_H}px)`;
+    water.style.transition = "";
+    water.style.transform = y(from);
     water.getBoundingClientRect();
     requestAnimationFrame(() => {
-      water.style.transform = `translateY(${(1 - lvl) * TANK_H}px)`;
+      water.style.transform = y(lvl);
     });
     this._shownLevel = lvl;
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._fillTick);
   }
 
   body(device) {
@@ -605,7 +681,13 @@ class AtombergPurifierCard extends AtombergBaseCard {
       </button>
       ${faults}
       <div class="foot"><div>${this.localSeen() ? "Local connection" : "Cloud connection"}<br>Last report ${esc(lastTxt)}</div>
-        ${this.st("tank_level") ? `<div style="text-align:right">Tank<br><span class="gold">${esc(this.fmt("tank_level"))}</span></div>` : ""}</div>
+        ${
+          this._filling
+            ? `<div style="text-align:right">Tank<br><span class="gold" id="filltxt">${esc(this.fillLabel(this.fillEstimate()))}</span></div>`
+            : this.st("tank_level")
+            ? `<div style="text-align:right">Tank<br><span class="gold">${esc(this.val("tank_full") === "on" ? "Full" : this.fmt("tank_level"))}</span></div>`
+            : ""
+        }</div>
       </div></div>
       <div class="tagline">Local by nature</div>`;
   }
