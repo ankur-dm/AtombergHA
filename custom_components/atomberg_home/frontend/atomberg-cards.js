@@ -13,6 +13,7 @@ const DOMAIN = "atomberg_home";
 const STYLE = `
   :host { display: block; }
   ha-card {
+    display: block;
     --ab-bg: #15171a;
     --ab-panel: #1d2024;
     --ab-line: rgba(255,255,255,0.08);
@@ -31,26 +32,28 @@ const STYLE = `
     container-type: inline-size;
     font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif);
   }
-  .head { display: flex; align-items: center; gap: 14px; }
-  .badge {
-    width: 46px; height: 46px; border-radius: 50%; flex: none;
-    border: 1px solid rgba(231,181,74,0.45);
-    display: grid; place-items: center; color: var(--ab-gold);
-  }
-  .badge ha-icon { --mdc-icon-size: 22px; }
+  ha-card { font-variant-numeric: tabular-nums; }
+  button { -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled):active, [data-more]:active { transform: scale(0.97); }
+  button, [data-more] { transition: transform 120ms ease-out; }
+  .head { display: flex; align-items: baseline; gap: 14px; }
   .titles { flex: 1; min-width: 0; }
-  .over { font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ab-dim); font-weight: 600; }
-  .name { font-size: 24px; font-weight: 500; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pill { font-size: 12px; color: var(--ab-teal); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .name { font-size: 22px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: 13px; color: var(--ab-teal); white-space: nowrap; }
   .pill.off { color: var(--ab-red); }
   .tabs { display: flex; gap: 26px; margin: 22px 0 0; border-bottom: 1px solid var(--ab-line); }
   .tab { background: none; border: 0; color: var(--ab-dim); font: inherit; font-size: 15px; padding: 0 0 12px; cursor: pointer; position: relative; }
   .tab.on { color: var(--ab-text); }
   .tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ab-gold); border-radius: 2px; }
   .hero { position: relative; display: grid; place-items: center; padding: 18px 0 8px; }
-  .hero .side { position: absolute; left: 0; top: 24px; writing-mode: vertical-rl; font-size: 9.5px; letter-spacing: 0.3em; color: var(--ab-faint); text-transform: uppercase; }
-  .hero .model { position: absolute; right: 0; bottom: 16px; font-size: 10.5px; letter-spacing: 0.2em; color: var(--ab-dim); text-transform: uppercase; }
+  .list { margin-top: 6px; }
+  .kv { display: flex; align-items: center; gap: 12px; width: 100%; padding: 15px 0; border: 0; border-top: 1px solid var(--ab-line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .kv:first-child { border-top: 0; }
+  .kv .k { flex: 1; font-size: 15px; color: var(--ab-dim); }
+  .kv .k.bad { color: var(--ab-red); }
+  .kv .v { font-size: 15px; }
+  .kv .v small { font-size: 12px; color: var(--ab-dim); margin-left: 3px; }
+  .kv .chev { color: var(--ab-faint); --mdc-icon-size: 18px; margin-right: -4px; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
   .tile { background: var(--ab-panel); border: 1px solid var(--ab-line); border-radius: 18px; padding: 16px; cursor: pointer; min-width: 0; }
   .tile .lbl { font-size: 13px; color: var(--ab-dim); }
@@ -71,12 +74,12 @@ const STYLE = `
   .btn ha-icon { --mdc-icon-size: 16px; }
   .btn.warn { border-color: rgba(231,181,74,0.6); color: var(--ab-gold); }
   .btn:disabled { opacity: 0.4; cursor: default; }
-  .sec { font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ab-dim); margin: 20px 0 10px; font-weight: 600; }
+  .sec { font-size: 13px; color: var(--ab-dim); margin: 24px 0 10px; font-weight: 500; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { background: var(--ab-panel); border: 1px solid var(--ab-line); color: var(--ab-text); border-radius: 999px; padding: 8px 13px; font: inherit; font-size: 13px; cursor: pointer; }
   .chip.on { border-color: var(--ab-gold); color: var(--ab-gold); background: rgba(231,181,74,0.08); }
   .chip:disabled { opacity: 0.4; cursor: default; }
-  .toggle { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px; border-top: 1px solid var(--ab-line); gap: 12px; }
+  .toggle { display: flex; align-items: center; justify-content: space-between; padding: 13px 0; border-top: 1px solid var(--ab-line); gap: 12px; }
   .toggle .k { font-size: 14.5px; }
   .toggle .h { font-size: 12px; color: var(--ab-dim); margin-top: 2px; }
   .sw { width: 44px; height: 26px; border-radius: 13px; background: #34383e; border: 0; position: relative; cursor: pointer; flex: none; transition: background .2s; }
@@ -101,19 +104,10 @@ const STYLE = `
   .stat .val small { font-size: 12px; color: var(--ab-dim); margin-left: 3px; }
   .ok { color: var(--ab-teal); }
   .bad { color: var(--ab-red); }
-  .tagline { text-align: center; font-size: 10px; letter-spacing: 0.3em; color: var(--ab-faint); margin-top: 14px; text-transform: uppercase; }
   .empty { padding: 24px 0; color: var(--ab-dim); font-size: 14px; line-height: 1.5; }
-  .water { transition: transform 1.8s cubic-bezier(.3,.7,.2,1); }
-  .wave { animation: wave 6s linear infinite; }
-  .wave.b { animation-duration: 9s; animation-direction: reverse; opacity: .55; }
-  .filling .wave { animation-duration: 2.2s; }
-  .filling .wave.b { animation-duration: 3.4s; }
-  .bubble { opacity: 0; }
-  .filling .bubble { animation: rise 2.6s ease-in infinite; }
-  .filling .bubble:nth-child(2) { animation-delay: .9s; }
-  .filling .bubble:nth-child(3) { animation-delay: 1.7s; }
+  .wave { animation: wave 14s linear infinite; }
+  .wave.b { animation-duration: 21s; animation-direction: reverse; opacity: .55; }
   @keyframes wave { to { transform: translateX(-140px); } }
-  @keyframes rise { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: .7; } 100% { opacity: 0; transform: translateY(-90px); } }
   .hero svg [data-more], .hero svg [data-open] { cursor: pointer; }
   .inflow { stroke-dasharray: 3 7; opacity: 0; }
   .filling .inflow { opacity: 1; animation: flow .8s linear infinite; }
@@ -134,10 +128,8 @@ const STYLE = `
     .ov { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 28px; align-items: center; }
     .ov .tiles { margin-top: 0; }
     .art.pur { --art-max: 400px; }
-    .hero .side { display: none; }
   }
   @container (max-width: 380px) {
-    .hero .side { display: none; }
     .tabs { gap: 18px; }
     .tile { padding: 12px; border-radius: 14px; }
     .tile .val { font-size: 28px; }
@@ -146,7 +138,7 @@ const STYLE = `
   @container (max-width: 300px) {
     .tiles { grid-template-columns: 1fr; }
   }
-  @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .bubble, .inflow, .internals, .cart-fill { animation: none !important; } .water { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .inflow, .internals, .cart-fill { animation: none !important; } .water { transition: none !important; } }
 `;
 
 const esc = (s) =>
@@ -285,28 +277,22 @@ class AtombergBaseCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${body}</ha-card>`;
   }
 
-  header(device, over, icon, tabs) {
+  header(device, tabs) {
     const name = this._config.name || device?.name_by_user || device?.name || "Atomberg";
     const online = this.val("online");
-    const local = this.localSeen();
+    const status = this.status?.();
     let pill = "";
     if (online === "off") pill = `<div class="pill off">Offline</div>`;
-    else if (local) pill = `<div class="pill">Local</div>`;
-    else if (online === "on") pill = `<div class="pill">Cloud</div>`;
+    else if (status) pill = `<div class="pill">${esc(status)}</div>`;
     const tabHtml = tabs
       ? `<div class="tabs">${tabs
           .map(([id, label]) => `<button class="tab ${this._tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`)
           .join("")}</div>`
       : "";
     return `<div class="head">
-        <div class="badge"><ha-icon icon="${icon}"></ha-icon></div>
-        <div class="titles"><div class="over">${esc(over)}</div><div class="name">${esc(name)}</div></div>
+        <div class="titles"><div class="name">${esc(name)}</div></div>
         ${pill}
       </div>${tabHtml}`;
-  }
-
-  localSeen() {
-    return false;
   }
 
   toggleRow(key, label, hint = "") {
@@ -426,10 +412,10 @@ function internals(filters) {
     })
     .join("");
   return `<g class="internals"><rect x="34" y="12" width="132" height="220" rx="13" fill="#15171a" opacity=".72" data-open="1"/>${carts}
-    <text x="100" y="228" text-anchor="middle" font-size="7" letter-spacing="1.2" fill="#9aa0a6" data-open="1">TAP TO CLOSE</text></g>`;
+</g>`;
 }
 
-function purifierSvg(tds, filling, inTds, open, filters) {
+function purifierSvg(tds, filling, open, filters) {
   // Two copies of a wave, 140 px period, wide enough to slide left forever.
   const wave = (y, amp) => {
     let d = `M0 ${y}`;
@@ -446,9 +432,6 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     </defs>
     <ellipse cx="100" cy="240" rx="70" ry="7" fill="#000" opacity="0.5"/>
     <g data-more="input_tds" aria-label="Incoming water">
-      <rect x="-51" y="92" width="72" height="36" rx="18" fill="#1d2024" stroke="#33383e"/>
-      <text x="-39" y="106" font-size="7.5" letter-spacing="1" fill="#b4b9be">IN</text>
-      <text x="-39" y="120" font-size="14" fill="#f2f2f0">${esc(inTds)}<tspan font-size="7.5" fill="#b4b9be"> ppm</tspan></text>
       <rect x="-50" y="134" width="8" height="34" rx="2" fill="#26292d" stroke="#3a3f45"/>
       <rect x="-42" y="146" width="12" height="9" rx="2" fill="#6f757c"/>
       <rect x="-37" y="137" width="3" height="9" fill="#8d9298"/>
@@ -465,7 +448,6 @@ function purifierSvg(tds, filling, inTds, open, filters) {
         <g transform="translate(0 ${TANK_TOP})">
           <path class="wave b" d="${wave(0, 5)}" fill="url(#pw)"/>
           <path class="wave" d="${wave(3, 4)}" fill="url(#pw)" stroke="#a8edf2" stroke-opacity=".55" stroke-width="1"/>
-          <g><circle class="bubble" cx="70" cy="200" r="2.2" fill="#9fe3ea"/><circle class="bubble" cx="118" cy="214" r="1.6" fill="#9fe3ea"/><circle class="bubble" cx="96" cy="222" r="2.6" fill="#9fe3ea"/></g>
         </g>
       </g>
     </g>
@@ -473,17 +455,23 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     <rect x="40" y="18" width="120" height="78" rx="9" fill="url(#pt)" stroke="#3a4046"/>
     <circle cx="100" cy="88" r="44" fill="url(#pr)" stroke="#5a6067" stroke-width="2"/>
     <circle cx="100" cy="88" r="38" fill="none" stroke="#2f3439"/>
-    <text x="100" y="74" text-anchor="middle" font-size="8" letter-spacing="1.2" fill="#b4b9be">OUTPUT TDS</text>
+    <text x="100" y="74" text-anchor="middle" font-size="8" letter-spacing="1" fill="#b4b9be">TDS</text>
     <text x="100" y="100" text-anchor="middle" font-size="27" fill="#f2f2f0" font-weight="300">${esc(tds)}</text>
     <text x="100" y="112" text-anchor="middle" font-size="8" fill="#b4b9be">ppm</text>
     <rect x="95" y="132" width="10" height="20" rx="4" fill="#8d9298"/>
     <circle cx="100" cy="186" r="2" fill="#e7b54a"/>
     <path d="M58 214 H142" stroke="#2f3439" stroke-width="2" stroke-linecap="round"/>
-    <text x="100" y="228" text-anchor="middle" font-size="7" letter-spacing="1.2" fill="#9aa0a6">TAP TO OPEN</text>
     </g>`}
     <circle cx="31" cy="228" r="3.5" fill="#1d2024" stroke="#e7b54a" stroke-width="1.2"/>
   </svg>`;
 }
+
+// Measured on 10 Dec 2026: the 8 L tank fills empty to full in about 14 min (0.6 L/min).
+const FILL_RATE_LPM = 0.6;
+// The purifier does not report a usable level while filling, so the water starts here.
+const FILL_START = 0.4;
+// It stops just short of the brim until the purifier says the tank is full.
+const FILL_CAP = 0.96;
 
 class AtombergPurifierCard extends AtombergBaseCard {
   static deviceKey = "input_tds";
@@ -493,10 +481,6 @@ class AtombergPurifierCard extends AtombergBaseCard {
     const form = super.getConfigForm();
     form.schema.push({ name: "tank_capacity", selector: { number: { min: 1, max: 30, step: 0.5, unit_of_measurement: "L" } } });
     return form;
-  }
-
-  localSeen() {
-    return this.has("tank_level") || this.has("skip_flow_check");
   }
 
   connectedCallback() {
@@ -510,104 +494,102 @@ class AtombergPurifierCard extends AtombergBaseCard {
     return v === undefined ? "–" : String(Math.round(v));
   }
 
-  /** Tank fill 0..1: tank level / capacity (Intellon: 8 L), or full when the purifier says so. */
-  level() {
-    if (this.val("tank_full") === "on") return 1;
-    const l = this.num("tank_level");
-    if (l === undefined) return undefined;
-    const cap = Number(this._config.tank_capacity) || 8;
-    return Math.max(0, Math.min(1, l / cap));
+  get capacity() {
+    return Number(this._config.tank_capacity) || 8;
+  }
+
+  isFilling() {
+    return this.val("filling") === "on";
+  }
+
+  status() {
+    return "";
+  }
+
+  /** Where the water is now (0..1) and, while filling, how fast it rises (per second). */
+  waterNow() {
+    if (this.val("tank_full") === "on" && !this.isFilling()) return { level: 1, rate: 0 };
+    if (this.isFilling()) {
+      const since = Date.parse(this.st("filling")?.last_changed) || Date.now();
+      const rate = FILL_RATE_LPM / this.capacity / 60;
+      const level = Math.min(FILL_CAP, FILL_START + ((Date.now() - since) / 1000) * rate);
+      return { level, rate };
+    }
+    // Idle and not full: water has been drawn, amount unknown.
+    return { level: Math.min(this._shownLevel ?? 0.75, 0.85), rate: 0 };
+  }
+
+  /** The water's current on-screen level, read from the live transform. */
+  liveLevel(water) {
+    const m = new DOMMatrixReadOnly(getComputedStyle(water).transform);
+    return 1 - m.m42 / TANK_H;
   }
 
   _render() {
-    if (this._hass && this._config) {
-      const dev = this.deviceId;
-      this._ents = dev ? deviceEntities(this._hass, dev) : {};
-      const lvl = this.level();
-      if (this.has("filling")) {
-        // The purifier says when it is purifying into the tank.
-        clearTimeout(this._fillTimer);
-        this._filling = this.val("filling") === "on";
-      } else if (lvl !== undefined && this._lastLevel !== undefined && lvl > this._lastLevel + 0.001) {
-        this._filling = true;
-        clearTimeout(this._fillTimer);
-        // Keep the filling look until the level stops rising for a while.
-        this._fillTimer = setTimeout(() => {
-          this._filling = false;
-          this._sig = "";
-          this._render();
-        }, 90000);
-      } else if (lvl !== undefined && this._lastLevel !== undefined && lvl < this._lastLevel - 0.001) {
-        this._filling = false;
-      }
-      if (lvl !== undefined) this._lastLevel = lvl;
-    }
     const before = this._sig;
     super._render();
     if (this._sig === before) return;
     const water = this.shadowRoot.getElementById("water");
     // Not on the page yet: animate once it is (connectedCallback).
     if (!water || !this.isConnected) return;
-    const lvl = this.level() ?? 0;
-    // Start where the water was last shown (empty on first load), then rise or fall to the new level.
+    const { level, rate } = this.waterNow();
     const from = this._shownLevel ?? 0;
-    water.style.transform = `translateY(${(1 - from) * TANK_H}px)`;
+    const y = (l) => `translateY(${((1 - l) * TANK_H).toFixed(2)}px)`;
+    water.style.transition = "none";
+    water.style.transform = y(from);
     water.getBoundingClientRect();
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     requestAnimationFrame(() => {
-      water.style.transform = `translateY(${(1 - lvl) * TANK_H}px)`;
+      if (reduce) {
+        water.style.transform = y(level);
+      } else if (rate > 0) {
+        // Catch up to where the fill is now, then rise at the purifier's real rate to the cap.
+        const catchUp = 0.9;
+        water.style.transition = `transform ${catchUp}s cubic-bezier(.23,1,.32,1)`;
+        water.style.transform = y(level);
+        clearTimeout(this._riseTimer);
+        this._riseTimer = setTimeout(() => {
+          const now = this.liveLevel(water);
+          const secs = Math.max(0, (FILL_CAP - now) / rate);
+          water.style.transition = `transform ${secs.toFixed(0)}s linear`;
+          water.style.transform = y(FILL_CAP);
+        }, catchUp * 1000);
+      } else {
+        clearTimeout(this._riseTimer);
+        water.style.transition = "transform 1.2s cubic-bezier(.23,1,.32,1)";
+        water.style.transform = y(level);
+      }
     });
-    this._shownLevel = lvl;
+    this._shownLevel = level;
   }
 
   body(device) {
-    const head = this.header(device, "Water purifier", "mdi:water-outline", [
-      ["overview", "Overview"],
-      ["controls", "Controls"],
-      ["insights", "Insights"],
+    const head = this.header(device, [
+      ["overview", "Water"],
+      ["filters", "Filters"],
+      ["settings", "Settings"],
     ]);
-    const tab = this._tab === "controls" ? this.controls() : this._tab === "insights" ? this.insights() : this.overview(device);
+    const tab = this._tab === "settings" ? this.settings() : this._tab === "filters" ? this.filters() : this.overview();
     return `${head}${tab}`;
   }
 
-  overview(device) {
-    const out = this.whole("tank_tds");
-    const model = device?.model_id || device?.model || "";
-    const last = this.st("last_report");
-    const lastDate = last && !UNAVAILABLE.includes(last.state) ? new Date(last.state) : null;
-    const lastTxt =
-      lastDate && !isNaN(lastDate)
-        ? lastDate.toLocaleTimeString(this._hass.locale?.language || undefined, { hour: "numeric", minute: "2-digit" })
-        : "–";
-    const faults = this.faultLine();
+  overview() {
+    const filling = this.isFilling();
+    const tank = filling ? "Filling" : this.val("tank_full") === "on" ? "Full" : this.val("tank_full") === "off" ? "In use" : "–";
     return `<div class="ov">
       <div class="hero">
-        <div class="side">Designed around your water</div>
         ${purifierSvg(
-          out,
-          this._filling,
-          this.whole("input_tds"),
+          this.whole("tank_tds"),
+          filling,
           this._open,
           FILTERS.filter(([k]) => this.st(k)).map(([k, , short]) => [k, short, this.num(k)])
         )}
-        ${model ? `<div class="model">${esc(model)}</div>` : ""}
-      </div><div class="ovbody">
-      <div class="tiles">
-        <div class="tile" data-more="input_tds"><div class="lbl">Incoming water</div>
-          <div class="val">${esc(this.whole("input_tds"))}<small>ppm</small></div><div class="sub">Input TDS</div></div>
-        <div class="tile" data-more="tank_tds"><div class="lbl">Purified water</div>
-          <div class="val teal">${esc(out)}<small>ppm</small></div><div class="sub">Output TDS</div></div>
-      </div>
-      <div style="height:12px"></div>
-      <button class="row click" data-tab="controls" style="width:100%;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit;text-align:left">
-        <ha-icon class="ic" icon="mdi:creation-outline"></ha-icon>
-        <div class="txt"><div class="k">Purification mode</div><div class="v">${esc(this.fmt("mode", this.fmt("current_mode")))}</div></div>
-        <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
-      </button>
-      ${faults}
-      <div class="foot"><div>${this.localSeen() ? "Local connection" : "Cloud connection"}<br>Last report ${esc(lastTxt)}</div>
-        ${this.st("tank_level") ? `<div style="text-align:right">Tank<br><span class="gold">${esc(this.fmt("tank_level"))}</span></div>` : ""}</div>
-      </div></div>
-      <div class="tagline">Local by nature</div>`;
+      </div><div class="ovbody"><div class="list">
+        ${this.faultLine()}
+        <button class="kv" data-more="input_tds"><span class="k">Water in</span><span class="v">${esc(this.whole("input_tds"))}<small>ppm</small></span></button>
+        <button class="kv" data-tab="settings"><span class="k">Mode</span><span class="v">${esc(this.fmt("mode", this.fmt("current_mode")))}</span><ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>
+        <button class="kv" data-more="${filling ? "filling" : "tank_full"}"><span class="k">Tank</span><span class="v ${filling ? "teal" : ""}">${tank}</span></button>
+      </div></div></div>`;
   }
 
   faultLine() {
@@ -618,28 +600,27 @@ class AtombergPurifierCard extends AtombergBaseCard {
       ["no_water", "No inlet water"],
     ].filter(([k]) => this.val(k) === "on");
     if (!problems.length) return "";
-    return `<div class="row"><ha-icon class="ic bad" icon="mdi:alert-circle-outline"></ha-icon>
-      <div class="txt"><div class="k">Needs attention</div><div class="v bad">${problems.map((p) => esc(p[1])).join(", ")}</div></div></div>`;
+    return `<button class="kv" data-more="${problems[0][0]}"><span class="k bad">${problems.map((p) => esc(p[1])).join(", ")}</span>
+      <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>`;
   }
 
-  controls() {
+  settings() {
     const thr = this.st("tds_threshold");
     const thrVal = this.num("tds_threshold");
     return `
-      <div class="sec">Purification mode</div>${this.selectChips("mode")}
+      <div class="sec">Mode</div>${this.selectChips("mode")}
       ${this.st("fallback_mode") ? `<div class="sec">Fallback mode</div>${this.selectChips("fallback_mode")}` : ""}
       ${
         thr
-          ? `<div class="sec">TDS threshold</div>
-        <div class="rangehead"><span>UF below, RO above</span><span class="gold" id="thrv">${thrVal ?? "–"} ppm</span></div>
+          ? `<div class="sec rangehead"><span>RO above</span><span class="gold" id="thrv">${thrVal ?? "–"} ppm</span></div>
         <input type="range" data-number="tds_threshold" min="${thr.attributes.min ?? 100}" max="${thr.attributes.max ?? 300}" step="${
               thr.attributes.step ?? 1
-            }" value="${thrVal ?? 200}" ${this.has("tds_threshold") ? "" : "disabled"} aria-label="TDS threshold">`
+            }" value="${thrVal ?? 200}" ${this.has("tds_threshold") ? "" : "disabled"} aria-label="RO above">`
           : ""
       }
-      <div class="sec">Settings</div>
-      ${this.toggleRow("skip_flow_check", "Skip flow check", "Local network only")}
-      ${this.toggleRow("idle_sleep", "Display idle sleep")}
+      <div style="height:12px"></div>
+      ${this.toggleRow("skip_flow_check", "Skip flow check")}
+      ${this.toggleRow("idle_sleep", "Display sleep")}
       ${this.toggleRow("sleep_mode", "Sleep window", this.sleepWindow())}`;
   }
 
@@ -649,7 +630,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
     return a && b ? `${a.slice(0, 5)} to ${b.slice(0, 5)}` : "";
   }
 
-  insights() {
+  filters() {
     const bars = FILTERS.filter(([k]) => this.st(k))
       .map(([k, label]) => {
         const v = this.num(k);
@@ -659,23 +640,13 @@ class AtombergPurifierCard extends AtombergBaseCard {
         }</span></div><div class="track"><div class="fill" style="width:${Math.max(0, Math.min(100, v ?? 0))}%"></div></div></div>`;
       })
       .join("");
-    const stat = (k, label) =>
-      this.st(k) ? `<div class="stat" data-more="${k}"><div class="lbl">${esc(label)}</div><div class="val">${esc(this.fmt(k))}</div></div>` : "";
-    const okBad = (k, label) =>
-      this.st(k) ? `<div class="stat" data-more="${k}"><div class="lbl">${esc(label)}</div><div class="val ${this.val(k) === "on" ? "bad" : "ok"}">${
-        this.val(k) === "on" ? "Check" : this.val(k) === "off" ? "OK" : "–"
-      }</div></div>` : "";
+    const row = (k, label) =>
+      this.st(k) ? `<button class="kv" data-more="${k}"><span class="k">${esc(label)}</span><span class="v">${esc(this.fmt(k))}</span></button>` : "";
     return `
-      ${bars ? `<div class="sec">Filter health</div><div class="bars">${bars}</div>` : ""}
-      <div class="sec">Usage</div>
-      <div class="stats">${stat("lifetime_consumption", "Lifetime water")}${stat("water_saved", "Water saved")}${stat("uv_runtime", "UV runtime")}${stat(
-      "tank_level",
-      "Tank level"
-    )}</div>
-      <div class="sec">Health checks</div>
-      <div class="stats">${okBad("filter_choke", "Filters")}${okBad("no_water", "Inlet water")}${okBad("valve_fault", "Valve")}${okBad(
-      "system_problem",
-      "System"
+      ${bars ? `<div class="bars" style="margin-top:20px">${bars}</div>` : ""}
+      <div class="list" style="margin-top:18px">${row("lifetime_consumption", "Water purified")}${row("water_saved", "Water saved")}${row(
+      "uv_runtime",
+      "UV lamp"
     )}</div>`;
   }
 
@@ -707,12 +678,12 @@ class AtombergFanCard extends AtombergBaseCard {
   static deviceKey = "fan";
   static kind = "fan";
 
-  localSeen() {
-    return false;
+  status() {
+    return "";
   }
 
   body(device) {
-    const head = this.header(device, "Ceiling fan", "mdi:ceiling-fan", [
+    const head = this.header(device, [
       ["overview", "Overview"],
       ["light", "Light"],
       ["insights", "Insights"],
@@ -739,17 +710,12 @@ class AtombergFanCard extends AtombergBaseCard {
       .map((n) => `<button class="chip ${on && speed === n && !sleep ? "on" : ""}" data-speed="${n}" ${dis}>${n}</button>`)
       .join("");
     const hasDir = (f?.attributes?.supported_features ?? 0) & 4;
-    const model = device?.model_id || device?.model || "";
     return `<div class="ov">
       <div class="hero">
-        <div class="side">Moves air, quietly</div>
         ${fanSvg(on, sleep ? 1 : speed)}
-        ${model ? `<div class="model">${esc(model)}</div>` : ""}
       </div><div class="ovbody">
       <div class="tiles">
-        <div class="tile" data-fanpower="1"><div class="lbl">Fan</div><div class="val ${on ? "gold" : ""}">${on ? "On" : "Off"}</div><div class="sub">Tap to turn ${
-          on ? "off" : "on"
-        }</div></div>
+        <div class="tile" data-fanpower="1"><div class="lbl">Fan</div><div class="val ${on ? "gold" : ""}">${on ? "On" : "Off"}</div></div>
         <div class="tile" data-more="fan"><div class="lbl">Speed</div><div class="val teal">${on ? (sleep ? "Sleep" : speed || "–") : "–"}</div><div class="sub">of ${count}</div></div>
       </div>
       <div class="sec">Speed</div><div class="chips">${speeds}
@@ -839,7 +805,7 @@ class AtombergLockCard extends AtombergBaseCard {
   static kind = "smart lock";
 
   body(device) {
-    const head = this.header(device, "Smart lock", "mdi:lock-outline", null);
+    const head = this.header(device, null);
     const batt = this.num("battery");
     const r = 52;
     const c = 2 * Math.PI * r;
@@ -870,9 +836,9 @@ class AtombergLockCard extends AtombergBaseCard {
     )}${flag("child_lock", "Child lock")}${stat("volume", "Volume")}</div>
       ${
         this.st("guest_pin")
-          ? `<div class="foot" style="margin-top:16px"><div>One-time guest PIN<br>Shown in a notification</div>
+          ? `<div class="foot" style="margin-top:16px"><div>Guest PIN</div>
           <button class="btn ${armed ? "warn" : ""}" data-press="guest_pin" ${this.has("guest_pin") ? "" : "disabled"}>
-            <ha-icon icon="mdi:key-plus"></ha-icon>${armed ? "Tap again to create" : "Create PIN"}</button></div>`
+            <ha-icon icon="mdi:key-plus"></ha-icon>${armed ? "Tap to confirm" : "Create"}</button></div>`
           : ""
       }</div></div>`;
   }
