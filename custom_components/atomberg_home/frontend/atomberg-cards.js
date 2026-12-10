@@ -39,8 +39,7 @@ const STYLE = `
   }
   .badge ha-icon { --mdc-icon-size: 22px; }
   .titles { flex: 1; min-width: 0; }
-  .over { font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ab-dim); font-weight: 600; }
-  .name { font-size: 24px; font-weight: 500; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name { font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pill { font-size: 12px; color: var(--ab-teal); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .pill.off { color: var(--ab-red); }
@@ -49,8 +48,6 @@ const STYLE = `
   .tab.on { color: var(--ab-text); }
   .tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ab-gold); border-radius: 2px; }
   .hero { position: relative; display: grid; place-items: center; padding: 18px 0 8px; }
-  .hero .side { position: absolute; left: 0; top: 24px; writing-mode: vertical-rl; font-size: 9.5px; letter-spacing: 0.3em; color: var(--ab-faint); text-transform: uppercase; }
-  .hero .model { position: absolute; right: 0; bottom: 16px; font-size: 10.5px; letter-spacing: 0.2em; color: var(--ab-dim); text-transform: uppercase; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
   .tile { background: var(--ab-panel); border: 1px solid var(--ab-line); border-radius: 18px; padding: 16px; cursor: pointer; min-width: 0; }
   .tile .lbl { font-size: 13px; color: var(--ab-dim); }
@@ -71,7 +68,7 @@ const STYLE = `
   .btn ha-icon { --mdc-icon-size: 16px; }
   .btn.warn { border-color: rgba(231,181,74,0.6); color: var(--ab-gold); }
   .btn:disabled { opacity: 0.4; cursor: default; }
-  .sec { font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ab-dim); margin: 20px 0 10px; font-weight: 600; }
+  .sec { font-size: 13px; color: var(--ab-dim); margin: 22px 0 10px; font-weight: 500; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { background: var(--ab-panel); border: 1px solid var(--ab-line); color: var(--ab-text); border-radius: 999px; padding: 8px 13px; font: inherit; font-size: 13px; cursor: pointer; }
   .chip.on { border-color: var(--ab-gold); color: var(--ab-gold); background: rgba(231,181,74,0.08); }
@@ -95,25 +92,20 @@ const STYLE = `
   .bar.low .pct { color: var(--ab-gold); }
   .bar.crit .pct { color: var(--ab-red); }
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stat { background: var(--ab-panel); border: 1px solid var(--ab-line); border-radius: 16px; padding: 14px; }
   .stat .lbl { font-size: 12px; color: var(--ab-dim); }
   .stat .val { font-size: 22px; font-weight: 300; margin-top: 6px; }
   .stat .val small { font-size: 12px; color: var(--ab-dim); margin-left: 3px; }
   .ok { color: var(--ab-teal); }
   .bad { color: var(--ab-red); }
-  .tagline { text-align: center; font-size: 10px; letter-spacing: 0.3em; color: var(--ab-faint); margin-top: 14px; text-transform: uppercase; }
   .empty { padding: 24px 0; color: var(--ab-dim); font-size: 14px; line-height: 1.5; }
   .water { transition: transform 1.8s cubic-bezier(.3,.7,.2,1); }
   .wave { animation: wave 6s linear infinite; }
   .wave.b { animation-duration: 9s; animation-direction: reverse; opacity: .55; }
   .filling .wave { animation-duration: 2.2s; }
   .filling .wave.b { animation-duration: 3.4s; }
-  .bubble { opacity: 0; }
-  .filling .bubble { animation: rise 2.6s ease-in infinite; }
-  .filling .bubble:nth-child(2) { animation-delay: .9s; }
-  .filling .bubble:nth-child(3) { animation-delay: 1.7s; }
   @keyframes wave { to { transform: translateX(-140px); } }
-  @keyframes rise { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: .7; } 100% { opacity: 0; transform: translateY(-90px); } }
   .hero svg [data-more], .hero svg [data-open] { cursor: pointer; }
   .inflow { stroke-dasharray: 3 7; opacity: 0; }
   .filling .inflow { opacity: 1; animation: flow .8s linear infinite; }
@@ -134,10 +126,8 @@ const STYLE = `
     .ov { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 28px; align-items: center; }
     .ov .tiles { margin-top: 0; }
     .art.pur { --art-max: 400px; }
-    .hero .side { display: none; }
   }
   @container (max-width: 380px) {
-    .hero .side { display: none; }
     .tabs { gap: 18px; }
     .tile { padding: 12px; border-radius: 14px; }
     .tile .val { font-size: 28px; }
@@ -146,7 +136,7 @@ const STYLE = `
   @container (max-width: 300px) {
     .tiles { grid-template-columns: 1fr; }
   }
-  @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .bubble, .inflow, .internals, .cart-fill { animation: none !important; } .water { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .fanspin, .wave, .inflow, .internals, .cart-fill { animation: none !important; } .water { transition: none; } }
 `;
 
 const esc = (s) =>
@@ -300,7 +290,7 @@ class AtombergBaseCard extends HTMLElement {
       : "";
     return `<div class="head">
         <div class="badge"><ha-icon icon="${icon}"></ha-icon></div>
-        <div class="titles"><div class="over">${esc(over)}</div><div class="name">${esc(name)}</div></div>
+        <div class="titles"><div class="name">${esc(name)}</div></div>
         ${pill}
       </div>${tabHtml}`;
   }
@@ -407,7 +397,7 @@ function preFilter(filters) {
     <rect x="-31" y="174" width="22" height="50" rx="9" fill="#101214" stroke="#4a5057"/>
     <rect class="cart-fill" x="-28" y="${221 - fh}" width="16" height="${fh}" rx="6" fill="${healthColor(pct)}" opacity=".85"/>
     <text x="11" y="203" text-anchor="middle" font-size="11" font-weight="500" fill="${pct === undefined ? "#9aa0a6" : healthColor(pct)}">${pct === undefined ? "–" : Math.round(v) + "%"}</text>
-    <text x="-42" y="199" text-anchor="middle" font-size="7" letter-spacing=".5" fill="#d6d6d3" transform="rotate(-90 -42 199)">PRE-FILTER</text>
+    <text x="-42" y="199" text-anchor="middle" font-size="7" fill="#b4b9be" transform="rotate(-90 -42 199)">Pre-filter</text>
   </g>`;
 }
 
@@ -431,7 +421,7 @@ function internals(filters) {
     })
     .join("");
   return `<g class="internals"><rect x="34" y="12" width="132" height="220" rx="13" fill="#15171a" opacity=".72" data-open="1"/>${carts}
-    <text x="100" y="228" text-anchor="middle" font-size="7" letter-spacing="1.2" fill="#9aa0a6" data-open="1">TAP TO CLOSE</text></g>`;
+    </g>`;
 }
 
 function purifierSvg(tds, filling, inTds, open, filters) {
@@ -452,7 +442,7 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     <ellipse cx="100" cy="240" rx="70" ry="7" fill="#000" opacity="0.5"/>
     <g data-more="input_tds" aria-label="Incoming water">
       <rect x="-51" y="92" width="72" height="36" rx="18" fill="#1d2024" stroke="#33383e"/>
-      <text x="-39" y="106" font-size="7.5" letter-spacing="1" fill="#b4b9be">IN</text>
+      <text x="-39" y="106" font-size="7.5" fill="#b4b9be">Input</text>
       <text x="-39" y="120" font-size="14" fill="#f2f2f0">${esc(inTds)}<tspan font-size="7.5" fill="#b4b9be"> ppm</tspan></text>
       <rect x="-50" y="134" width="8" height="34" rx="2" fill="#26292d" stroke="#3a3f45"/>
       <rect x="-42" y="146" width="12" height="9" rx="2" fill="#6f757c"/>
@@ -470,7 +460,6 @@ function purifierSvg(tds, filling, inTds, open, filters) {
         <g transform="translate(0 ${TANK_TOP})">
           <path class="wave b" d="${wave(0, 5)}" fill="url(#pw)"/>
           <path class="wave" d="${wave(3, 4)}" fill="url(#pw)" stroke="#a8edf2" stroke-opacity=".55" stroke-width="1"/>
-          <g><circle class="bubble" cx="70" cy="200" r="2.2" fill="#9fe3ea"/><circle class="bubble" cx="118" cy="214" r="1.6" fill="#9fe3ea"/><circle class="bubble" cx="96" cy="222" r="2.6" fill="#9fe3ea"/></g>
         </g>
       </g>
     </g>
@@ -478,13 +467,10 @@ function purifierSvg(tds, filling, inTds, open, filters) {
     <rect x="40" y="18" width="120" height="78" rx="9" fill="url(#pt)" stroke="#3a4046"/>
     <circle cx="100" cy="88" r="44" fill="url(#pr)" stroke="#5a6067" stroke-width="2"/>
     <circle cx="100" cy="88" r="38" fill="none" stroke="#2f3439"/>
-    <text x="100" y="74" text-anchor="middle" font-size="8" letter-spacing="1.2" fill="#b4b9be">OUTPUT TDS</text>
+    <text x="100" y="74" text-anchor="middle" font-size="8.5" fill="#b4b9be">TDS</text>
     <text x="100" y="100" text-anchor="middle" font-size="27" fill="#f2f2f0" font-weight="300">${esc(tds)}</text>
     <text x="100" y="112" text-anchor="middle" font-size="8" fill="#b4b9be">ppm</text>
     <rect x="95" y="132" width="10" height="20" rx="4" fill="#8d9298"/>
-    <circle cx="100" cy="186" r="2" fill="#e7b54a"/>
-    <path d="M58 214 H142" stroke="#2f3439" stroke-width="2" stroke-linecap="round"/>
-    <text x="100" y="228" text-anchor="middle" font-size="7" letter-spacing="1.2" fill="#9aa0a6">TAP TO OPEN</text>
     </g>`}
     <circle cx="31" cy="228" r="3.5" fill="#1d2024" stroke="#e7b54a" stroke-width="1.2"/>
   </svg>`;
@@ -562,8 +548,14 @@ class AtombergPurifierCard extends AtombergBaseCard {
 
   fillLabel(est) {
     if (!est) return "";
-    const min = Math.ceil(est.toFullS / 60);
-    return `Filling ${est.litres.toFixed(1)} L · about ${min} min to full`;
+    return `Filling · ${Math.max(1, Math.ceil(est.toFullS / 60))} min left`;
+  }
+
+  tankLine() {
+    if (this._filling) return this.fillLabel(this.fillEstimate());
+    if (this.val("tank_full") === "on") return "Full";
+    const l = this.num("tank_level");
+    return l === undefined ? "" : `${Math.min(l, this.cap()).toFixed(1)} L`;
   }
 
   _render() {
@@ -639,7 +631,7 @@ class AtombergPurifierCard extends AtombergBaseCard {
     const head = this.header(device, "Water purifier", "mdi:water-outline", [
       ["overview", "Overview"],
       ["controls", "Controls"],
-      ["insights", "Insights"],
+      ["insights", "Filters"],
     ]);
     const tab = this._tab === "controls" ? this.controls() : this._tab === "insights" ? this.insights() : this.overview(device);
     return `${head}${tab}`;
@@ -647,7 +639,6 @@ class AtombergPurifierCard extends AtombergBaseCard {
 
   overview(device) {
     const out = this.whole("tank_tds");
-    const model = device?.model_id || device?.model || "";
     const last = this.st("last_report");
     const lastDate = last && !UNAVAILABLE.includes(last.state) ? new Date(last.state) : null;
     const lastTxt =
@@ -657,7 +648,6 @@ class AtombergPurifierCard extends AtombergBaseCard {
     const faults = this.faultLine();
     return `<div class="ov">
       <div class="hero">
-        <div class="side">Designed around your water</div>
         ${purifierSvg(
           out,
           this._filling,
@@ -665,31 +655,15 @@ class AtombergPurifierCard extends AtombergBaseCard {
           this._open,
           FILTERS.filter(([k]) => this.st(k)).map(([k, , short]) => [k, short, this.num(k)])
         )}
-        ${model ? `<div class="model">${esc(model)}</div>` : ""}
       </div><div class="ovbody">
-      <div class="tiles">
-        <div class="tile" data-more="input_tds"><div class="lbl">Incoming water</div>
-          <div class="val">${esc(this.whole("input_tds"))}<small>ppm</small></div><div class="sub">Input TDS</div></div>
-        <div class="tile" data-more="tank_tds"><div class="lbl">Purified water</div>
-          <div class="val teal">${esc(out)}<small>ppm</small></div><div class="sub">Output TDS</div></div>
-      </div>
-      <div style="height:12px"></div>
       <button class="row click" data-tab="controls" style="width:100%;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit;text-align:left">
-        <ha-icon class="ic" icon="mdi:creation-outline"></ha-icon>
-        <div class="txt"><div class="k">Purification mode</div><div class="v">${esc(this.fmt("mode", this.fmt("current_mode")))}</div></div>
+        <div class="txt"><div class="k">Mode</div><div class="v">${esc(this.fmt("mode", this.fmt("current_mode")))}</div></div>
         <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon>
       </button>
       ${faults}
-      <div class="foot"><div>${this.localSeen() ? "Local connection" : "Cloud connection"}<br>Last report ${esc(lastTxt)}</div>
-        ${
-          this._filling
-            ? `<div style="text-align:right">Tank<br><span class="gold" id="filltxt">${esc(this.fillLabel(this.fillEstimate()))}</span></div>`
-            : this.st("tank_level")
-            ? `<div style="text-align:right">Tank<br><span class="gold">${esc(this.val("tank_full") === "on" ? "Full" : this.fmt("tank_level"))}</span></div>`
-            : ""
-        }</div>
+      <div class="foot"><span class="gold" id="filltxt">${esc(this.tankLine())}</span><span>${esc(lastTxt)}</span></div>
       </div></div>
-      <div class="tagline">Local by nature</div>`;
+`;
   }
 
   faultLine() {
@@ -719,8 +693,8 @@ class AtombergPurifierCard extends AtombergBaseCard {
             }" value="${thrVal ?? 200}" ${this.has("tds_threshold") ? "" : "disabled"} aria-label="TDS threshold">`
           : ""
       }
-      <div class="sec">Settings</div>
-      ${this.toggleRow("skip_flow_check", "Skip flow check", "Local network only")}
+      <div style="height:14px"></div>
+      ${this.toggleRow("skip_flow_check", "Skip flow check")}
       ${this.toggleRow("idle_sleep", "Display idle sleep")}
       ${this.toggleRow("sleep_mode", "Sleep window", this.sleepWindow())}`;
   }
@@ -750,11 +724,8 @@ class AtombergPurifierCard extends AtombergBaseCard {
     return `
       ${bars ? `<div class="sec">Filter health</div><div class="bars">${bars}</div>` : ""}
       <div class="sec">Usage</div>
-      <div class="stats">${stat("lifetime_consumption", "Lifetime water")}${stat("water_saved", "Water saved")}${stat("uv_runtime", "UV runtime")}${stat(
-      "tank_level",
-      "Tank level"
-    )}</div>
-      <div class="sec">Health checks</div>
+      <div class="stats three">${stat("lifetime_consumption", "Lifetime water")}${stat("water_saved", "Water saved")}${stat("uv_runtime", "UV runtime")}</div>
+      <div class="sec">Status</div>
       <div class="stats">${okBad("filter_choke", "Filters")}${okBad("no_water", "Inlet water")}${okBad("valve_fault", "Valve")}${okBad(
       "system_problem",
       "System"
@@ -797,7 +768,7 @@ class AtombergFanCard extends AtombergBaseCard {
     const head = this.header(device, "Ceiling fan", "mdi:ceiling-fan", [
       ["overview", "Overview"],
       ["light", "Light"],
-      ["insights", "Insights"],
+      ["insights", "Usage"],
     ]);
     const tab = this._tab === "light" ? this.light() : this._tab === "insights" ? this.insights() : this.overview(device);
     return `${head}${tab}`;
@@ -821,17 +792,12 @@ class AtombergFanCard extends AtombergBaseCard {
       .map((n) => `<button class="chip ${on && speed === n && !sleep ? "on" : ""}" data-speed="${n}" ${dis}>${n}</button>`)
       .join("");
     const hasDir = (f?.attributes?.supported_features ?? 0) & 4;
-    const model = device?.model_id || device?.model || "";
     return `<div class="ov">
       <div class="hero">
-        <div class="side">Moves air, quietly</div>
         ${fanSvg(on, sleep ? 1 : speed)}
-        ${model ? `<div class="model">${esc(model)}</div>` : ""}
       </div><div class="ovbody">
       <div class="tiles">
-        <div class="tile" data-fanpower="1"><div class="lbl">Fan</div><div class="val ${on ? "gold" : ""}">${on ? "On" : "Off"}</div><div class="sub">Tap to turn ${
-          on ? "off" : "on"
-        }</div></div>
+        <div class="tile" data-fanpower="1"><div class="lbl">Fan</div><div class="val ${on ? "gold" : ""}">${on ? "On" : "Off"}</div></div>
         <div class="tile" data-more="fan"><div class="lbl">Speed</div><div class="val teal">${on ? (sleep ? "Sleep" : speed || "–") : "–"}</div><div class="sub">of ${count}</div></div>
       </div>
       <div class="sec">Speed</div><div class="chips">${speeds}
@@ -883,7 +849,7 @@ class AtombergFanCard extends AtombergBaseCard {
   insights() {
     const stat = (k, label) =>
       this.st(k) ? `<div class="stat" data-more="${k}"><div class="lbl">${esc(label)}</div><div class="val">${esc(this.fmt(k))}</div></div>` : "";
-    return `<div class="sec">Usage</div><div class="stats">${stat("fan_energy", "Energy")}${stat("fan_runtime", "Runtime")}${stat(
+    return `<div class="stats" style="margin-top:16px">${stat("fan_energy", "Energy")}${stat("fan_runtime", "Runtime")}${stat(
       "timer_remaining",
       "Timer left"
     )}</div>`;
@@ -943,7 +909,7 @@ class AtombergLockCard extends AtombergBaseCard {
           <circle cx="70" cy="70" r="${r}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"
             stroke-dasharray="${((c * pct) / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 70 70)"/>
           <text x="70" y="72" text-anchor="middle" font-size="28" font-weight="300" fill="#f2f2f0">${batt === undefined ? "–" : Math.round(batt)}</text>
-          <text x="70" y="90" text-anchor="middle" font-size="10" letter-spacing="1.5" fill="#b4b9be">BATTERY %</text>
+          <text x="70" y="90" text-anchor="middle" font-size="10" fill="#b4b9be">Battery %</text>
         </svg>
       </div><div class="ovbody">
       <div class="stats">${stat("unlocks", "Unlocks")}${stat("battery_reported", "Battery reported")}${flag("auto_lock", "Auto-lock")}${flag(
@@ -952,7 +918,7 @@ class AtombergLockCard extends AtombergBaseCard {
     )}${flag("child_lock", "Child lock")}${stat("volume", "Volume")}</div>
       ${
         this.st("guest_pin")
-          ? `<div class="foot" style="margin-top:16px"><div>One-time guest PIN<br>Shown in a notification</div>
+          ? `<div class="foot" style="margin-top:16px"><div>Guest PIN</div>
           <button class="btn ${armed ? "warn" : ""}" data-press="guest_pin" ${this.has("guest_pin") ? "" : "disabled"}>
             <ha-icon icon="mdi:key-plus"></ha-icon>${armed ? "Tap again to create" : "Create PIN"}</button></div>`
           : ""
