@@ -4,7 +4,7 @@
 
 [![Validate](https://github.com/ankur-dm/AtombergHA/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/ankur-dm/AtombergHA/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/ankur-dm/AtombergHA?sort=semver)](https://github.com/ankur-dm/AtombergHA/releases)
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
+[![Marketplace: custom repository](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5.svg)](#marketplace-recommended)
 
 A Home Assistant custom integration for **Atomberg** smart home devices:
 
@@ -63,21 +63,36 @@ Fans and purifiers can run **entirely on your local network, with no Atomberg ac
 
 ## Installation
 
-### HACS (recommended)
+### Marketplace (recommended)
 
-[![Open your Home Assistant instance and add this repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ankur-dm&repository=AtombergHA&category=integration)
+Home Assistant 2026.11 and later have the Marketplace built in (it replaced HACS). This integration isn't in the Marketplace catalogue yet, so add it as a custom repository:
+
+[![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ankur-dm&repository=AtombergHA&category=integration)
 
 Or by hand:
 
-1. In HACS, open **⋮ → Custom repositories**.
-2. Add `https://github.com/ankur-dm/AtombergHA` with category **Integration**.
-3. Search for **Atomberg Home**, install it and restart Home Assistant.
+1. Go to **Settings → Marketplace** and choose **Add from link**.
+2. Enter `https://github.com/ankur-dm/AtombergHA`. The first custom repository asks you to connect GitHub once, by device sign-in on github.com.
+3. Open **Atomberg Home (Unofficial)** and select **Install**. A new install needs no restart. Updates show under **Settings → Updates** and do need one.
+
+On Home Assistant 2026.10 or older with HACS installed, the button above still works. By hand: **HACS → ⋮ → Custom repositories**, add the URL above with type **Integration**, install **Atomberg Home (Unofficial)**, then restart Home Assistant.
 
 ### Manual
 
+The release zip holds the integration's files with no top folder, so unzip it into a new `atomberg_home` folder:
+
 1. Download `atomberg_home.zip` from the [latest release](https://github.com/ankur-dm/AtombergHA/releases/latest).
-2. Unzip it into `config/custom_components/atomberg_home/`.
-3. Restart Home Assistant.
+2. In your Home Assistant config folder (the one with `configuration.yaml`), create `custom_components/atomberg_home/`.
+3. Unzip into that folder, so that `custom_components/atomberg_home/manifest.json` exists. From a shell:
+   ```sh
+   cd /config   # your config folder
+   mkdir -p custom_components/atomberg_home
+   unzip -o /path/to/atomberg_home.zip -d custom_components/atomberg_home
+   ```
+4. Restart Home Assistant. The log shows a "custom integration atomberg_home" warning, which is normal.
+5. Add it from **Settings → Devices & services → Add integration → Atomberg Home**.
+
+To update by hand, repeat steps 1, 3 and 4.
 
 ## Configuration
 
@@ -352,7 +367,7 @@ To make a release, open **Actions → Release → Run workflow** and choose `pat
 3. Builds `atomberg_home.zip`.
 4. Publishes a GitHub release with notes generated from the commits.
 
-Pushing a tag `vX.Y.Z` by hand also works. The workflow checks that the tag matches `manifest.json` before it publishes. HACS picks up new releases automatically.
+Pushing a tag `vX.Y.Z` by hand also works. The workflow checks that the tag matches `manifest.json` before it publishes. The Marketplace (and HACS on older versions) picks up new releases automatically.
 
 ## License
 
